@@ -13,6 +13,7 @@ import {
   Download,
   Upload,
   Keyboard,
+  Headphones,
 } from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { useLibraryStore } from '../stores/useLibraryStore';
@@ -73,8 +74,12 @@ export default function SettingsPage() {
   const setDjMixCurve = usePlayerStore((s) => s.setDjMixCurve);
   const setDjOutroTrim = usePlayerStore((s) => s.setDjOutroTrim);
   const fadeToNextTrack = usePlayerStore((s) => s.fadeToNextTrack);
+  const smartAudioPriority = usePlayerStore((s) => s.smartAudioPriority);
+  const hideMismatchedLyrics = usePlayerStore((s) => s.hideMismatchedLyrics);
+  const setSmartAudioPriority = usePlayerStore((s) => s.setSmartAudioPriority);
+  const setHideMismatchedLyrics = usePlayerStore((s) => s.setHideMismatchedLyrics);
 
-  const appVersion = window.auroraDesktop?.appVersion || '4.11.0';
+  const appVersion = window.auroraDesktop?.appVersion || '4.12.0';
   const fileInputRef = React.useRef(null);
 
   const handleExportJson = () => {
@@ -155,6 +160,64 @@ export default function SettingsPage() {
         <p className="text-sm text-[#8E93A8] mt-1">
           Cấu hình DJ Mix 2 Deck, Backend 24/7, chế độ mượt giảm tải GPU và bộ nhớ đệm trình duyệt.
         </p>
+      </div>
+
+      {/* Smart Audio-First & MV Lyrics Protection Card */}
+      <div className="p-6 rounded-3xl liquid-glass space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-400/25 flex items-center justify-center text-[#93C5FD] flex-shrink-0">
+              <Headphones className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-white">Ưu tiên bản Audio gốc thông minh</div>
+              <div className="text-[11px] text-[#8E93A8] leading-snug mt-0.5">
+                Tự phát hiện Video/MV lẫn trong Album & trang Nghệ sĩ để thay bằng bản Audio gốc (khớp lời 100%, giữ nguyên nhạc Remix/DJ/Live).
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSmartAudioPriority(!smartAudioPriority)}
+            className={`w-12 h-6 rounded-full transition-colors p-0.5 flex-shrink-0 cursor-pointer border ${
+              smartAudioPriority
+                ? 'bg-violet-500/80 border-violet-300/40'
+                : 'bg-white/10 border-white/15'
+            }`}
+            aria-pressed={smartAudioPriority}
+          >
+            <div
+              className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                smartAudioPriority ? 'translate-x-6' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-white">Ẩn lời trên video MV không có bản Audio thay thế</div>
+            <div className="text-[11px] text-[#8E93A8] leading-snug mt-0.5">
+              Khi tắt: hiện lời tĩnh đọc được. Khi bật: ẩn hẳn phần lời nếu MV không khớp thời lượng gốc.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setHideMismatchedLyrics(!hideMismatchedLyrics)}
+            className={`w-11 h-6 rounded-full transition-colors p-0.5 flex-shrink-0 cursor-pointer border ${
+              hideMismatchedLyrics
+                ? 'bg-violet-500/80 border-violet-300/40'
+                : 'bg-white/10 border-white/15'
+            }`}
+            aria-pressed={hideMismatchedLyrics}
+          >
+            <div
+              className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                hideMismatchedLyrics ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
       {/* Mixxx-Style Auto DJ (2-Deck) Settings */}

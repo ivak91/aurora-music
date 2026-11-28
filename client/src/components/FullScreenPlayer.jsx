@@ -128,6 +128,9 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const cycleDjMixMode = usePlayerStore((s) => s.cycleDjMixMode);
   const fadeToNextTrack = usePlayerStore((s) => s.fadeToNextTrack);
   const reloadCurrentTrack = usePlayerStore((s) => s.reloadCurrentTrack);
+  const smartAudioPriority = usePlayerStore((s) => s.smartAudioPriority);
+  const hideMismatchedLyrics = usePlayerStore((s) => s.hideMismatchedLyrics);
+  const applyAudioSwapToCurrentTrack = usePlayerStore((s) => s.applyAudioSwapToCurrentTrack);
   const cyclePlaybackRate = usePlayerStore((s) => s.cyclePlaybackRate);
   const seekTo = usePlayerStore((s) => s.seekTo);
   const playTrack = usePlayerStore((s) => s.playTrack);
@@ -297,13 +300,73 @@ export default function FullScreenPlayer({ onOpenArtist }) {
 
   const parsedLyrics = syncCheck.valid ? rawParsedLyrics : [];
   const canLiveAnchorUnmappedMv = Boolean(!syncCheck.valid && rawParsedLyrics.length >= 4);
+  const reactiveSwapAttemptedRef = useRef(new Set());
+
+  // Phản xạ thông minh: Nếu bài trong Album có ảnh vuông (như IDK 5:07) nhưng thời lượng lệch bản gốc (3:16),
+  // tự động tìm bản Audio gốc đúng thời lượng 3:16 và đổi liền mạch nếu đang ở đoạn mở đầu MV!
+  useEffect(() => {
+    if (!smartAudioPriority || !currentTrack?.videoId || currentTrack.swappedToAudio) return;
+    if (syncCheck.valid || lyricsLoading) return;
+    const reason = syncCheck.reason || lyricsData?.syncDisabledReason;
+    if (reason !== 'mv_intro_mismatch' && reason !== 'duration_mismatch') return;
+
+    const origVid = currentTrack.videoId;
+    if (reactiveSwapAttemptedRef.current.has(origVid)) return;
+    reactiveSwapAttemptedRef.current.add(origVid);
+
+    const studioDur = Number(activeCandidate?.lrcDuration || lyricsData?.lrcDuration || 0);
+    let cancelled = false;
+    musicProvider
+      .resolveOfficialAudioTrack(currentTrack, {
+        expectedDuration: studioDur,
+        force: true,
+        timeoutMs: 3000,
+      })
+      .then((swapped) => {
+        if (cancelled || !swapped?.videoId || swapped.videoId === origVid) return;
+        const latest = usePlayerStore.getState();
+        const curPos = useProgressStore.getState().currentTime || 0;
+        if (latest.currentTrack?.videoId === origVid && curPos <= 16) {
+          applyAudioSwapToCurrentTrack(swapped);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    smartAudioPriority,
+    currentTrack,
+    syncCheck.valid,
+    syncCheck.reason,
+    lyricsData?.syncDisabledReason,
+    lyricsData?.lrcDuration,
+    activeCandidate?.lrcDuration,
+    lyricsLoading,
+    applyAudioSwapToCurrentTrack,
+  ]);
+  const isMismatchedMvTrack = Boolean(
+    !syncCheck.valid &&
+      (canLiveAnchorUnmappedMv ||
+        lyricsData?.syncDisabledReason === 'mv_intro_mismatch' ||
+        lyricsData?.syncDisabledReason === 'duration_mismatch')
+  );
+
   const fallbackPlainLyrics = useMemo(() => {
+    if (hideMismatchedLyrics && isMismatchedMvTrack) return null;
     if (activeCandidate?.plainLyrics) return activeCandidate.plainLyrics;
     if (lyricsData?.plainLyrics) return lyricsData.plainLyrics;
     if (lyricsData?.syncedLyrics) return extractPlainLyricsFromLrc(lyricsData.syncedLyrics);
     if (lyricsData?.rawSyncedLyrics) return extractPlainLyricsFromLrc(lyricsData.rawSyncedLyrics);
     return null;
-  }, [activeCandidate?.plainLyrics, lyricsData?.plainLyrics, lyricsData?.syncedLyrics, lyricsData?.rawSyncedLyrics]);
+  }, [
+    hideMismatchedLyrics,
+    isMismatchedMvTrack,
+    activeCandidate?.plainLyrics,
+    lyricsData?.plainLyrics,
+    lyricsData?.syncedLyrics,
+    lyricsData?.rawSyncedLyrics,
+  ]);
 
   // Tự động tinh chỉnh độ khớp lời + tự trừ đoạn mở đầu MV từ SponsorBlock
   const { autoLeadSec, tempoScale, effectiveIntroShift } = useMemo(() => {
@@ -1018,13 +1081,15 @@ export default function FullScreenPlayer({ onOpenArtist }) {
               </div>
             )}
 
-            {!lyricsLoading && !lyricsData?.found && (
+            {!lyricsLoading && parsedLyrics.length === 0 && !fallbackPlainLyrics && (
               <div className="py-12 space-y-4">
-                <p className="text-[#9CA1B4] text-sm">
-                  Chưa có lời cho bài hát này (nhạc không lời, bản remix DJ hoặc chưa có trên kho lời).
+                <p className="text-[#9CA1B4] text-sm max-w-md mx-auto leading-relaxed">
+                  {hideMismatchedLyrics && isMismatchedMvTrack
+                    ? 'Đã tự ẩn lời vì video MV này có thời lượng khác bản gốc và chưa tìm thấy bản Audio thay thế.'
+                    : 'Chưa có lời cho bài hát này (nhạc không lời, bản remix DJ hoặc chưa có trên kho lời).'}
                 </p>
                 <button
-                  onClick={() => loadLyrics(currentTrack)}
+                  onClick={() => loadLyrics(currentTrack, duration)}
                   className="px-4 py-2 rounded-full liquid-btn-ghost text-xs font-medium inline-flex items-center gap-2"
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Thử tìm lại lời

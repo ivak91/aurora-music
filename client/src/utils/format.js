@@ -235,3 +235,54 @@ export function dedupeTracks(tracks) {
     return true;
   });
 }
+
+const SPECIAL_VERSION_RE =
+  /\b(remix|vinahouse|nonstop|dj|mix|mashup|live|concert|stage|acoustic|cover|slowed|slow\s*down|speed\s*up|sped\s*up|nightcore|instrumental|karaoke|beat|lofi|lo-fi|medley|freestyle|cypher|piano\s*ver|guitar\s*ver|8d\s*audio)\b/i;
+
+const EXPLICIT_MV_RE =
+  /(\bofficial\s*(music\s*)?(mv|m\/v|video)\b|\bmusic\s*video\b|\bm\/v\b|\(mv\)|\[mv\]|\bvideo\s*clip\b|\bvisualizer\b)/i;
+
+export function isSpecialVersionTrack(track) {
+  const text = `${track?.title || ''} ${track?.album || ''}`;
+  return SPECIAL_VERSION_RE.test(text);
+}
+
+export function isSquareAudioThumb(url = '') {
+  const u = String(url || '').trim();
+  if (!u) return false;
+  if (/i\.ytimg\.com/i.test(u)) return false;
+  if (/lh3\.googleusercontent\.com/i.test(u)) {
+    const dim = u.match(/=w(\d+)-h(\d+)/i);
+    if (dim) {
+      const w = parseInt(dim[1], 10);
+      const h = parseInt(dim[2], 10);
+      if (w > 0 && h > 0) {
+        return Math.abs(w - h) / Math.max(w, h) <= 0.12;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+export function isLikelyMusicVideo(track) {
+  if (!track?.videoId) return false;
+  if (isSpecialVersionTrack(track)) return false;
+
+  const title = String(track.title || '');
+  const thumb = String(track.thumbnail || '');
+  const vType = String(track.videoType || track.resultType || track.category || '').toLowerCase();
+
+  if (EXPLICIT_MV_RE.test(title)) return true;
+  if (vType.includes('omv') || vType === 'video' || vType === 'videos') return true;
+  if (/i\.ytimg\.com/i.test(thumb)) return true;
+
+  // Detect 16:9 Google video thumbnails (e.g., =w226-h127 or =w320-h180)
+  const dim = thumb.match(/=w(\d+)-h(\d+)/i);
+  if (dim) {
+    const w = parseInt(dim[1], 10);
+    const h = parseInt(dim[2], 10);
+    if (w > 0 && h > 0 && w / h >= 1.3) return true;
+  }
+  return false;
+}

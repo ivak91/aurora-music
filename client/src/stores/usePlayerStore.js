@@ -2,10 +2,12 @@ import { create } from 'zustand';
 import { useProgressStore } from './useProgressStore';
 import { useLibraryStore } from './useLibraryStore';
 import { showToast } from './useToastStore';
+import { musicProvider } from '../providers/musicProvider';
 
 const SESSION_KEY = 'aurora_player_session_v4';
 const DJ_MIX_PREFS_KEY = 'aurora_dj_mix_prefs_v2';
 const LEGACY_DJ_PREFS_KEY = 'aurora_dj_mix_prefs_v1';
+const AUDIO_LYRICS_PREFS_KEY = 'aurora_audio_lyrics_prefs_v1';
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
 export const AUTO_DJ_MODES = {
@@ -154,6 +156,19 @@ function getTrackKey(track) {
 
 const savedSession = loadJson(SESSION_KEY);
 const savedDjPrefs = loadJson(DJ_MIX_PREFS_KEY) || loadJson(LEGACY_DJ_PREFS_KEY);
+const savedAudioLyricsPrefs = loadJson(AUDIO_LYRICS_PREFS_KEY);
+
+const saveAudioLyricsPrefs = (smartAudioPriority, hideMismatchedLyrics) => {
+  try {
+    localStorage.setItem(
+      AUDIO_LYRICS_PREFS_KEY,
+      JSON.stringify({
+        smartAudioPriority: Boolean(smartAudioPriority),
+        hideMismatchedLyrics: Boolean(hideMismatchedLyrics),
+      })
+    );
+  } catch {}
+};
 
 const initialDjEnabled = savedDjPrefs?.djMixEnabled !== false;
 const initialDjMode =
@@ -219,6 +234,81 @@ export const usePlayerStore = create((set, get) => ({
   djOutroTrim: initialDjOutroTrim,
   lastActiveDjMode: initialDjMode !== 'off' ? initialDjMode : 'smooth',
   isCrossfading: false,
+
+  // Smart Audio-First & MV Lyrics Protection settings
+  smartAudioPriority: savedAudioLyricsPrefs?.smartAudioPriority !== false,
+  hideMismatchedLyrics: Boolean(savedAudioLyricsPrefs?.hideMismatchedLyrics),
+
+  setSmartAudioPriority: (enabled) => {
+    const next = Boolean(enabled);
+    saveAudioLyricsPrefs(next, get().hideMismatchedLyrics);
+    set({ smartAudioPriority: next });
+    showToast(
+      next
+        ? 'Đã bật Ưu tiên Audio gốc thông minh (tự đổi MV sang Audio)'
+        : 'Đã tắt Ưu tiên Audio gốc',
+      'success'
+    );
+  },
+
+  setHideMismatchedLyrics: (enabled) => {
+    const next = Boolean(enabled);
+    saveAudioLyricsPrefs(get().smartAudioPriority, next);
+    set({ hideMismatchedLyrics: next });
+    showToast(
+      next
+        ? 'Sẽ ẩn lời trên các video MV không khớp bản gốc'
+        : 'Sẽ hiện lời tĩnh trên các video MV không khớp bản gốc',
+      'info'
+    );
+  },
+
+  /** Thay thế tức thì bài MV đang phát bằng bản Audio gốc tìm được (và cập nhật luôn trong queue) */
+  applyAudioSwapToCurrentTrack: (swappedTrack, { silent = false } = {}) => {
+    if (!swappedTrack?.videoId) return;
+    const { currentTrack, queue, originalQueue, currentIndex } = get();
+    if (!currentTrack) return;
+    const matchesCurrent =
+      currentTrack.id === swappedTrack.id ||
+      currentTrack.videoId === swappedTrack.originalVideoId;
+    if (!matchesCurrent || currentTrack.videoId === swappedTrack.videoId) return;
+
+    const patchList = (list) =>
+      list.map((t) =>
+        t.id === swappedTrack.id || t.videoId === swappedTrack.originalVideoId
+          ? { ...t, ...swappedTrack }
+          : t
+      );
+
+    useProgressStore.getState().resetProgress();
+    set((s) => ({
+      currentTrack: { ...currentTrack, ...swappedTrack },
+      queue: patchList(queue),
+      originalQueue: patchList(originalQueue),
+      currentIndex,
+      resumeSeekTime: 0,
+      isBuffering: true,
+      playTrigger: s.playTrigger + 1,
+    }));
+
+    if (!silent) {
+      showToast('Đã tự chuyển sang bản Audio gốc để khớp lời chuẩn', 'success');
+    }
+    persistPlayerSession(get(), 0);
+  },
+
+  /** Cập nhật bản Audio gốc cho 1 bài sắp phát trong hàng đợi (dùng lúc Pre-Cue Auto DJ) */
+  patchQueueTrack: (origVideoId, swappedTrack) => {
+    if (!origVideoId || !swappedTrack?.videoId) return;
+    const patchList = (list) =>
+      list.map((t) =>
+        t.videoId === origVideoId ? { ...t, ...swappedTrack } : t
+      );
+    set((s) => ({
+      queue: patchList(s.queue),
+      originalQueue: patchList(s.originalQueue),
+    }));
+  },
 
   setCrossfading: (isCrossfading) => set({ isCrossfading: Boolean(isCrossfading) }),
 
@@ -381,7 +471,11 @@ export const usePlayerStore = create((set, get) => ({
 
   playTrack: (track, list = null, openFullScreen = false) => {
     if (!track) return;
-    const baseList = Array.isArray(list) && list.length ? [...list] : [track];
+    const useAudioFirst = get().smartAudioPriority;
+    const resolveCached = (t) => (useAudioFirst ? musicProvider.applyCachedAudioSwap(t) : t);
+    const rawList = Array.isArray(list) && list.length ? list : [track];
+    const baseList = rawList.map(resolveCached);
+    track = resolveCached(track);
     const { shuffle } = get();
     const targetKey = getTrackKey(track);
 
@@ -420,7 +514,10 @@ export const usePlayerStore = create((set, get) => ({
 
   playList: (tracks, startIndex = 0, shuffleStart = false) => {
     if (!Array.isArray(tracks) || !tracks.length) return;
-    const baseList = [...tracks];
+    const useAudioFirst = get().smartAudioPriority;
+    const baseList = useAudioFirst
+      ? tracks.map((t) => musicProvider.applyCachedAudioSwap(t))
+      : [...tracks];
     let finalQueue = baseList;
     let finalIndex = Math.max(0, Math.min(startIndex, baseList.length - 1));
 

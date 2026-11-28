@@ -8,6 +8,8 @@ import {
 } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
 import { showToast } from '../stores/useToastStore';
+import { musicProvider } from '../providers/musicProvider';
+import { isLikelyMusicVideo } from '../utils/format';
 
 let ytApiPromise = null;
 function loadYouTubeIframeApi() {
@@ -506,6 +508,26 @@ export default function PlayerEngine() {
 
     document.title = `${currentTrack.title} • ${currentTrack.artist} | Aurora Music`;
 
+    // Ưu tiên Audio gốc thông minh: nếu bài trong Album/Nghệ sĩ là Video/MV -> tự tìm bản Audio gốc thay thế
+    const liveStoreForSwap = usePlayerStore.getState();
+    if (
+      liveStoreForSwap.smartAudioPriority &&
+      currentTrack.videoId &&
+      !currentTrack.swappedToAudio &&
+      isLikelyMusicVideo(currentTrack)
+    ) {
+      const origVid = currentTrack.videoId;
+      musicProvider.resolveOfficialAudioTrack(currentTrack, { timeoutMs: 2800 }).then((swapped) => {
+        if (!swapped?.videoId || swapped.videoId === origVid) return;
+        const latest = usePlayerStore.getState();
+        const curPos = useProgressStore.getState().currentTime || 0;
+        // Chỉ đổi liền mạch khi vẫn đang phát đúng video đó và đang ở đoạn mở đầu (<= 14s)
+        if (latest.currentTrack?.videoId === origVid && curPos <= 14) {
+          latest.applyAudioSwapToCurrentTrack(swapped);
+        }
+      });
+    }
+
     if ('mediaSession' in navigator) {
       try {
         navigator.mediaSession.metadata = new MediaMetadata({
@@ -678,15 +700,36 @@ export default function PlayerEngine() {
                 deckReadyRef.current[standbyIdx] &&
                 standby
               ) {
-                cuedNextVideoIdRef.current = nextInfo.track.videoId;
-                try {
-                  standby.setVolume?.(0);
-                  standby.cueVideoById?.({
-                    videoId: nextInfo.track.videoId,
-                    startSeconds: 0,
-                    suggestedQuality: 'small',
-                  });
-                } catch {}
+                const nextVid = nextInfo.track.videoId;
+                cuedNextVideoIdRef.current = nextVid;
+
+                const cueIntoStandby = (vid) => {
+                  try {
+                    standby.setVolume?.(0);
+                    standby.cueVideoById?.({
+                      videoId: vid,
+                      startSeconds: 0,
+                      suggestedQuality: 'small',
+                    });
+                  } catch {}
+                };
+
+                if (store.smartAudioPriority && !nextInfo.track.swappedToAudio && isLikelyMusicVideo(nextInfo.track)) {
+                  musicProvider
+                    .resolveOfficialAudioTrack(nextInfo.track, { timeoutMs: 2400 })
+                    .then((swapped) => {
+                      if (swapped?.videoId && swapped.videoId !== nextVid) {
+                        usePlayerStore.getState().patchQueueTrack(nextVid, swapped);
+                        cuedNextVideoIdRef.current = swapped.videoId;
+                        cueIntoStandby(swapped.videoId);
+                      } else {
+                        cueIntoStandby(nextVid);
+                      }
+                    })
+                    .catch(() => cueIntoStandby(nextVid));
+                } else {
+                  cueIntoStandby(nextVid);
+                }
               }
 
               // 2. Đúng mốc giao thoa (trước đoạn lặng cuối bài) -> Phát chồng 2 Deck kiểu Mixxx Auto DJ

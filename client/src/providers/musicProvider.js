@@ -1,4 +1,4 @@
-import { extractPlainLyricsFromLrc, normalizeSearchText, parseLrc, validateSyncedLyrics } from '../utils/format';
+import { extractPlainLyricsFromLrc, isLikelyMusicVideo, isSpecialVersionTrack, isSquareAudioThumb, normalizeSearchText, parseLrc, validateSyncedLyrics } from '../utils/format';
 
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
@@ -12,6 +12,7 @@ const DETAIL_STALE_MS = 24 * 60 * 60 * 1000;   // 24h stale fallback
 const SESSION_CACHE_MS = 10 * 60 * 1000;       // 10 min in-memory cache for search/suggestions
 const LYRICS_CACHE_MS = 60 * 60 * 1000;        // 60 min in-memory cache for lyrics
 const MAX_DETAIL_ENTRIES = 18;
+const AUDIO_SWAP_CACHE_KEY = 'aurora_audio_swap_map_v1';
 
 class MusicProvider {
   constructor() {
@@ -387,7 +388,10 @@ class MusicProvider {
         const data = await this.fetchJson(
           `/api/search?q=${encodeURIComponent(cleanQ)}&filter=${encodeURIComponent(filter)}&limit=20`
         );
-        const items = data.items || [];
+        let items = data.items || [];
+        if (filter === 'songs' && items.length > 1) {
+          items = this.prioritizeAudioTracks(items, cleanQ);
+        }
         if (items.length) this.writeMem(memKey, items);
         return items;
       } catch {
@@ -550,6 +554,198 @@ class MusicProvider {
   // =========================================================================
   // Smart Lyrics with RAM Session Cache
   // =========================================================================
+  // =========================================================================
+  // Smart Audio-First Priority & Official Audio Auto-Swap (Zero-lag cached)
+  // =========================================================================
+  readAudioSwapCache(videoId) {
+    if (!videoId) return undefined;
+    try {
+      const map = JSON.parse(localStorage.getItem(AUDIO_SWAP_CACHE_KEY) || '{}');
+      return videoId in map ? map[videoId] : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  writeAudioSwapCache(origVideoId, resolvedTrackOrNull) {
+    if (!origVideoId) return;
+    try {
+      const map = JSON.parse(localStorage.getItem(AUDIO_SWAP_CACHE_KEY) || '{}');
+      map[origVideoId] = resolvedTrackOrNull
+        ? {
+            videoId: resolvedTrackOrNull.videoId,
+            thumbnail: resolvedTrackOrNull.thumbnail || '',
+            durationSeconds: resolvedTrackOrNull.durationSeconds || 0,
+            ts: Date.now(),
+          }
+        : { noMatch: true, ts: Date.now() };
+
+      const keys = Object.keys(map);
+      if (keys.length > 250) {
+        keys
+          .sort((a, b) => (map[a]?.ts || 0) - (map[b]?.ts || 0))
+          .slice(0, keys.length - 250)
+          .forEach((k) => delete map[k]);
+      }
+      localStorage.setItem(AUDIO_SWAP_CACHE_KEY, JSON.stringify(map));
+    } catch {}
+  }
+
+  /** Xếp bản Audio gốc (Topic / Square art) lên trên bản MV trong kết quả tìm kiếm mà không tốn API */
+  prioritizeAudioTracks(items, query = '') {
+    if (!Array.isArray(items) || items.length <= 1) return items;
+    if (/\b(mv|m\/v|video|remix|vinahouse|nonstop|live)\b/i.test(query)) {
+      return items;
+    }
+    return items
+      .map((item, idx) => {
+        let boost = 0;
+        if (isSquareAudioThumb(item?.thumbnail) && !isLikelyMusicVideo(item)) boost += 3;
+        if (isLikelyMusicVideo(item)) boost -= 3;
+        return { item, idx, boost };
+      })
+      .sort((a, b) => b.boost - a.boost || a.idx - b.idx)
+      .map((x) => x.item);
+  }
+
+  /** Kiểm tra nhanh cache đồng bộ (0ms) để đổi MV -> Audio ngay lập tức nếu đã từng ánh xạ */
+  applyCachedAudioSwap(track) {
+    if (!track?.videoId || isSpecialVersionTrack(track)) return track;
+    const cached = this.readAudioSwapCache(track.videoId);
+    if (cached && cached.videoId && cached.videoId !== track.videoId) {
+      return {
+        ...track,
+        originalVideoId: track.originalVideoId || track.videoId,
+        videoId: cached.videoId,
+        thumbnail: cached.thumbnail || track.thumbnail,
+        durationSeconds: cached.durationSeconds || track.durationSeconds,
+        swappedToAudio: true,
+      };
+    }
+    return track;
+  }
+
+  /**
+   * Tự tìm bản Official Audio gốc cho một bài MV/Video trong Album hoặc trang Nghệ sĩ.
+   * - Tuyệt đối KHÔNG đụng tới Remix, Vinahouse, Live, Slowed, Speed-Up, Cover.
+   * - Yêu cầu khớp chặt tên bài + nghệ sĩ + thời lượng ngắn hơn MV (hoặc khớp thời lượng LRC gốc).
+   * - Lưu vĩnh viễn kết quả vào localStorage nên lần sau chạy 0ms.
+   */
+  async resolveOfficialAudioTrack(track, { expectedDuration = 0, force = false, timeoutMs = 2600 } = {}) {
+    if (!track?.videoId || track.swappedToAudio || isSpecialVersionTrack(track)) {
+      return null;
+    }
+
+    const origVid = track.videoId;
+    const cached = this.readAudioSwapCache(origVid);
+    if (cached !== undefined) {
+      if (cached?.noMatch) {
+        // Retry only if forced with a new expectedDuration after 24h
+        if (!force || Date.now() - (cached.ts || 0) < 24 * 60 * 60 * 1000) return null;
+      } else if (cached?.videoId && cached.videoId !== origVid) {
+        return {
+          ...track,
+          originalVideoId: origVid,
+          videoId: cached.videoId,
+          thumbnail: cached.thumbnail || track.thumbnail,
+          durationSeconds: cached.durationSeconds || track.durationSeconds,
+          swappedToAudio: true,
+        };
+      }
+    }
+
+    if (!force && !isLikelyMusicVideo(track)) {
+      return null;
+    }
+
+    const memKey = `audio_swap:${origVid}`;
+    return this.dedupeFetch(memKey, async () => {
+      try {
+        const { cleanTitle, cleanArtist } = this.cleanLyricsQuery(track.title, track.artist);
+        if (!cleanTitle) return null;
+
+        const q = cleanArtist ? `${cleanTitle} ${cleanArtist}` : cleanTitle;
+        const data = await this.fetchJson(
+          `/api/search?q=${encodeURIComponent(q)}&filter=songs&limit=8`,
+          timeoutMs
+        );
+        const candidates = Array.isArray(data?.items) ? data.items : [];
+        if (!candidates.length) {
+          this.writeAudioSwapCache(origVid, null);
+          return null;
+        }
+
+        const mvDur = Number(track.durationSeconds || 0);
+        const targetStudioDur = Number(expectedDuration || 0);
+        const normTitle = normalizeSearchText(cleanTitle);
+        const normArtist = normalizeSearchText(cleanArtist);
+
+        let best = null;
+        let bestScore = -Infinity;
+
+        for (const cand of candidates) {
+          if (!cand?.videoId || cand.videoId === origVid) continue;
+          if (isSpecialVersionTrack(cand) || isLikelyMusicVideo(cand)) continue;
+
+          const cTitleClean = this.cleanLyricsQuery(cand.title, cand.artist).cleanTitle;
+          const tOverlap = this.computeTokenOverlap(cleanTitle, cTitleClean);
+          const tNorm = normalizeSearchText(cTitleClean);
+          const titleMatch = tNorm === normTitle || tOverlap >= 0.75;
+          if (!titleMatch) continue;
+
+          // Artist check
+          const cArtistNorm = normalizeSearchText(cand.artist || '');
+          const aOverlap = this.computeTokenOverlap(cleanArtist, cand.artist || '');
+          if (normArtist && cArtistNorm && !(cArtistNorm.includes(normArtist) || normArtist.includes(cArtistNorm) || aOverlap >= 0.5)) {
+            continue;
+          }
+
+          let score = 0;
+          if (tNorm === normTitle) score += 250;
+          else score += Math.round(tOverlap * 200);
+
+          if (isSquareAudioThumb(cand.thumbnail)) score += 220;
+
+          const cDur = Number(cand.durationSeconds || 0);
+          if (targetStudioDur > 20 && cDur > 20) {
+            const diffStudio = Math.abs(cDur - targetStudioDur);
+            if (diffStudio <= 4) score += 450;
+            else if (diffStudio <= 8) score += 260;
+            else score -= diffStudio * 18;
+          } else if (mvDur > 30 && cDur > 20) {
+            // Official Audio is normally shorter or equal to MV (never much longer than MV)
+            if (cDur < mvDur - 4 && cDur >= mvDur * 0.45) score += 260;
+            else if (Math.abs(cDur - mvDur) <= 4) score += 120;
+            else if (cDur > mvDur + 10) score -= 250;
+          }
+
+          if (score > bestScore) {
+            bestScore = score;
+            best = cand;
+          }
+        }
+
+        if (best && bestScore >= 320) {
+          const swapped = {
+            ...track,
+            originalVideoId: origVid,
+            videoId: best.videoId,
+            thumbnail: best.thumbnail || track.thumbnail,
+            durationSeconds: best.durationSeconds || track.durationSeconds,
+            swappedToAudio: true,
+          };
+          this.writeAudioSwapCache(origVid, swapped);
+          return swapped;
+        }
+
+        this.writeAudioSwapCache(origVid, null);
+        return null;
+      } catch {
+        return null;
+      }
+    });
+  }
+
   cleanLyricsQuery(rawTitle, rawArtist) {
     const cleanArtist = (rawArtist || '')
       .replace(/\s*(?:-\s*topic|official|vevo|music|channel)$/i, '')
