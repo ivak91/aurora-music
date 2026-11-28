@@ -19,7 +19,7 @@ import {
   X,
   Leaf,
 } from 'lucide-react';
-import { usePlayerStore } from '../stores/usePlayerStore';
+import { AUTO_DJ_MODES, usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { musicProvider } from '../providers/musicProvider';
@@ -42,10 +42,11 @@ export default function AfkMinimalPlayer() {
   const isMuted = usePlayerStore((s) => s.isMuted);
   const shuffle = usePlayerStore((s) => s.shuffle);
   const repeat = usePlayerStore((s) => s.repeat);
+  const djMixMode = usePlayerStore((s) => s.djMixMode);
   const djMixEnabled = usePlayerStore((s) => s.djMixEnabled);
   const djMixDuration = usePlayerStore((s) => s.djMixDuration);
   const playbackRate = usePlayerStore((s) => s.playbackRate);
-  const toggleDjMix = usePlayerStore((s) => s.toggleDjMix);
+  const cycleDjMixMode = usePlayerStore((s) => s.cycleDjMixMode);
   const cyclePlaybackRate = usePlayerStore((s) => s.cyclePlaybackRate);
   const playerError = usePlayerStore((s) => s.playerError);
   const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
@@ -292,15 +293,15 @@ export default function AfkMinimalPlayer() {
                 {playbackRate}x
               </button>
               <button
-                onClick={toggleDjMix}
+                onClick={cycleDjMixMode}
                 className={`px-2.5 py-2 rounded-lg border text-xs font-medium ${
                   djMixEnabled
                     ? 'bg-[#1D182E] border-violet-500/50 text-violet-300'
                     : 'bg-[#121216] border-[#23232B] text-[#A1A1AA] hover:text-white'
                 }`}
-                title="Bật/tắt chuyển bài kiểu DJ Mix 2 Deck"
+                title="Đổi chế độ Auto DJ kiểu Mixxx (Chuẩn / Lounge / Club / Tắt)"
               >
-                DJ Mix {djMixEnabled ? `${djMixDuration}s` : 'Tắt'}
+                Auto DJ: {djMixEnabled ? `${AUTO_DJ_MODES[djMixMode]?.shortLabel || 'Tùy chỉnh'} ${djMixDuration}s` : 'Tắt'}
               </button>
             </div>
 

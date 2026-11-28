@@ -59,12 +59,22 @@ export default function SettingsPage() {
 
   const isWindowsDesktop = Boolean(window.auroraDesktop);
   const setAfkMode = usePlayerStore((s) => s.setAfkMode);
+  const djMixMode = usePlayerStore((s) => s.djMixMode);
   const djMixEnabled = usePlayerStore((s) => s.djMixEnabled);
   const djMixDuration = usePlayerStore((s) => s.djMixDuration);
+  const djMixCurve = usePlayerStore((s) => s.djMixCurve);
+  const djOutroTrim = usePlayerStore((s) => s.djOutroTrim);
+  const isCrossfading = usePlayerStore((s) => s.isCrossfading);
+  const queueLength = usePlayerStore((s) => s.queue.length);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const setDjMixMode = usePlayerStore((s) => s.setDjMixMode);
   const setDjMixEnabled = usePlayerStore((s) => s.setDjMixEnabled);
   const setDjMixDuration = usePlayerStore((s) => s.setDjMixDuration);
+  const setDjMixCurve = usePlayerStore((s) => s.setDjMixCurve);
+  const setDjOutroTrim = usePlayerStore((s) => s.setDjOutroTrim);
+  const fadeToNextTrack = usePlayerStore((s) => s.fadeToNextTrack);
 
-  const appVersion = window.auroraDesktop?.appVersion || '4.8.0';
+  const appVersion = window.auroraDesktop?.appVersion || '4.9.0';
   const fileInputRef = React.useRef(null);
 
   const handleExportJson = () => {
@@ -147,12 +157,21 @@ export default function SettingsPage() {
         </p>
       </div>
 
-      {/* Dual-Deck DJ Mix Settings */}
+      {/* Mixxx-Style Auto DJ (2-Deck) Settings */}
       <DJMixSettings
+        mode={djMixMode}
         enabled={djMixEnabled}
         durationSec={djMixDuration}
+        curve={djMixCurve}
+        outroTrim={djOutroTrim}
+        isCrossfading={isCrossfading}
+        canFadeNow={isPlaying && queueLength > 1}
+        onModeChange={setDjMixMode}
         onToggle={setDjMixEnabled}
         onDurationChange={setDjMixDuration}
+        onCurveChange={setDjMixCurve}
+        onOutroTrimChange={setDjOutroTrim}
+        onFadeNow={fadeToNextTrack}
       />
 
       {/* Dedicated AFK Minimalist Listening Mode Card */}
