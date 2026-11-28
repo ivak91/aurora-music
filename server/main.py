@@ -1,6 +1,7 @@
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -172,19 +173,19 @@ def get_home(request: Request, country: str = DEFAULT_COUNTRY):
         return cached
 
     try:
-        charts = ytm.get_charts(country=cache_key)
+        charts = ytm.get_charts(country=cache_key) or {}
     except Exception:
         charts = {}
 
     trending_raw = (
-        charts.get("songs", {}).get("items")
-        or charts.get("videos", {}).get("items")
+        (charts.get("songs") or {}).get("items")
+        or (charts.get("videos") or {}).get("items")
         or safe_search("Top V-Pop thịnh hành Việt Nam", "songs", 15)
     )
     trending = dedupe_by_id([t for t in (normalize_track(x) for x in trending_raw) if t])[:16]
 
     top_artists = []
-    for a in (charts.get("artists", {}).get("items") or [])[:12]:
+    for a in ((charts.get("artists") or {}).get("items") or [])[:12]:
         if a.get("browseId"):
             top_artists.append({
                 "id": a.get("browseId"),
@@ -194,41 +195,11 @@ def get_home(request: Request, country: str = DEFAULT_COUNTRY):
                 "type": "artist",
             })
 
-    sections = []
-    try:
-        shelves = ytm.get_home(limit=5)
-        for shelf in shelves:
-            items = []
-            for content in shelf.get("contents", []):
-                if content.get("videoId"):
-                    track = normalize_track(content)
-                    if track:
-                        items.append({"type": "track", **track})
-                elif content.get("playlistId"):
-                    items.append({
-                        "type": "playlist",
-                        "id": content.get("playlistId"),
-                        "title": content.get("title", ""),
-                        "subtitle": content.get("description", ""),
-                        "thumbnail": pick_thumbnail(content.get("thumbnails")),
-                    })
-                elif content.get("browseId"):
-                    items.append({
-                        "type": "album",
-                        "id": content.get("browseId"),
-                        "title": content.get("title", ""),
-                        "thumbnail": pick_thumbnail(content.get("thumbnails")),
-                    })
-            if items:
-                sections.append({"title": shelf.get("title", "Khám phá"), "items": items[:12]})
-    except Exception:
-        pass
-
     result = {
         "country": cache_key,
         "trending": trending,
         "popularArtists": top_artists,
-        "sections": sections,
+        "sections": [],
     }
     home_cache.set(cache_key, result)
     return result
@@ -237,57 +208,63 @@ def get_home(request: Request, country: str = DEFAULT_COUNTRY):
 @app.get("/api/vietnam/discovery")
 @limiter.limit(RATE_LIMIT)
 def get_vietnam_discovery(request: Request):
-    """Khám phá Nhạc Việt Nam: Trending, Remix & DJ, Nhạc Việt, Nghệ sĩ, Album, Playlist."""
+    """Khám phá Nhạc Việt Nam chạy song song tối ưu cho Render."""
     cache_key = "discovery_v4"
     cached = vn_cache.get(cache_key)
     if cached:
         return cached
 
-    try:
-        charts = ytm.get_charts(country="VN")
-        trending_raw = charts.get("songs", {}).get("items") or charts.get("videos", {}).get("items") or []
-    except Exception:
-        trending_raw = []
-    if not trending_raw:
-        trending_raw = safe_search("Nhạc Việt thịnh hành 2026", "songs", 15)
-    trending_vn = dedupe_by_id([t for t in (normalize_track(x) for x in trending_raw) if t])[:14]
-
-    remix_raw = (
-        safe_search("Nhạc trẻ Remix TikTok Việt Nam", "videos", 10)
-        + safe_search("Vinahouse Nonstop Việt Nam DJ Remix", "videos", 8)
-    )
-    remix_tracks = dedupe_by_id([t for t in (normalize_track(x) for x in remix_raw) if t])[:16]
-
-    vpop_raw = (
-        safe_search("V-Pop nhạc trẻ hay nhất", "songs", 10)
-        + safe_search("Rap Việt hit mới nhất", "songs", 8)
-    )
-    vietnamese_music = dedupe_by_id([t for t in (normalize_track(x) for x in vpop_raw) if t])[:16]
-
     featured_vn_names = [
         "Sơn Tùng M-TP", "RPT MCK", "HIEUTHUHAI", "SOOBIN", "Đen Vâu", "MONO",
-        "Hoàng Thùy Linh", "Hòa Minzy", "Tăng Duy Tân", "Mỹ Tâm", "Hà Anh Tuấn",
+        "Hoàng Thùy Linh", "Hòa Minzy", "Tăng Duy Tân", "Mỹ Tâm",
     ]
-    vn_artists = []
-    seen_artist_ids = set()
-    for artist_name in featured_vn_names:
-        found = safe_search(artist_name, "artists", 2)
-        if found:
-            entry = found[0]
-            aid = entry.get("browseId")
-            if aid and aid not in seen_artist_ids:
-                seen_artist_ids.add(aid)
-                vn_artists.append({
-                    "id": aid,
-                    "name": entry.get("artist") or entry.get("title") or artist_name,
-                    "thumbnail": pick_thumbnail(entry.get("thumbnails")),
-                    "type": "artist",
-                })
 
-    albums_raw = (
-        safe_search("Album V-Pop Việt Nam", "albums", 8)
-        + safe_search("Album Rap Việt MCK Obito Wxrdie", "albums", 8)
-    )
+    def fetch_charts_vn():
+        try:
+            charts = ytm.get_charts(country="VN") or {}
+            return (charts.get("songs") or {}).get("items") or (charts.get("videos") or {}).get("items") or []
+        except Exception:
+            return []
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        f_charts = pool.submit(fetch_charts_vn)
+        f_remix_1 = pool.submit(safe_search, "Nhạc trẻ Remix TikTok Việt Nam", "videos", 10)
+        f_remix_2 = pool.submit(safe_search, "Vinahouse Nonstop Việt Nam DJ Remix", "videos", 8)
+        f_vpop = pool.submit(safe_search, "V-Pop nhạc trẻ hay nhất", "songs", 10)
+        f_rap = pool.submit(safe_search, "Rap Việt hit mới nhất", "songs", 8)
+        f_albums_1 = pool.submit(safe_search, "Album V-Pop Việt Nam", "albums", 8)
+        f_albums_2 = pool.submit(safe_search, "Album Rap Việt MCK Obito Wxrdie", "albums", 8)
+        f_pl_1 = pool.submit(safe_search, "Top 50 V-Pop Nhạc Việt", "playlists", 6)
+        f_pl_2 = pool.submit(safe_search, "Nhạc Remix Hot Vinahouse Việt Nam", "playlists", 6)
+        f_pl_3 = pool.submit(safe_search, "Rap Việt Nhạc Chill Việt Nam", "playlists", 6)
+        f_artists = [(name, pool.submit(safe_search, name, "artists", 2)) for name in featured_vn_names]
+
+        trending_raw = f_charts.result() or safe_search("Nhạc Việt thịnh hành", "songs", 15)
+        remix_raw = f_remix_1.result() + f_remix_2.result()
+        vpop_raw = f_vpop.result() + f_rap.result()
+        albums_raw = f_albums_1.result() + f_albums_2.result()
+        playlists_raw = f_pl_1.result() + f_pl_2.result() + f_pl_3.result()
+
+        vn_artists = []
+        seen_artist_ids = set()
+        for artist_name, fut in f_artists:
+            found = fut.result()
+            if found:
+                entry = found[0]
+                aid = entry.get("browseId")
+                if aid and aid not in seen_artist_ids:
+                    seen_artist_ids.add(aid)
+                    vn_artists.append({
+                        "id": aid,
+                        "name": entry.get("artist") or entry.get("title") or artist_name,
+                        "thumbnail": pick_thumbnail(entry.get("thumbnails")),
+                        "type": "artist",
+                    })
+
+    trending_vn = dedupe_by_id([t for t in (normalize_track(x) for x in trending_raw) if t])[:14]
+    remix_tracks = dedupe_by_id([t for t in (normalize_track(x) for x in remix_raw) if t])[:16]
+    vietnamese_music = dedupe_by_id([t for t in (normalize_track(x) for x in vpop_raw) if t])[:16]
+
     vn_albums = []
     seen_album_ids = set()
     for entry in albums_raw:
@@ -304,11 +281,6 @@ def get_vietnam_discovery(request: Request):
                 "type": "album",
             })
 
-    playlists_raw = (
-        safe_search("Top 50 V-Pop Nhạc Việt", "playlists", 6)
-        + safe_search("Nhạc Remix Hot Vinahouse Việt Nam", "playlists", 6)
-        + safe_search("Rap Việt Nhạc Chill Việt Nam", "playlists", 6)
-    )
     vn_playlists = []
     seen_pl_ids = set()
     for entry in playlists_raw:

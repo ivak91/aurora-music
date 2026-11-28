@@ -2,7 +2,9 @@ const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:
 
 class MusicProvider {
   constructor() {
-    this.apiBase = localStorage.getItem('aurora_api_base') || DEFAULT_API_BASE;
+    const saved = (localStorage.getItem('aurora_api_base') || '').trim();
+    const validSaved = /^https?:\/\//i.test(saved) ? saved.replace(/\/+$/, '') : '';
+    this.apiBase = validSaved || DEFAULT_API_BASE.replace(/\/+$/, '');
     this.region = localStorage.getItem('aurora_region') || 'VN';
     this.backendOnline = false;
     this.audiusHost = null;
@@ -56,37 +58,42 @@ class MusicProvider {
   }
 
   async getHome() {
+    const [homeRes, vnRes] = await Promise.allSettled([
+      this.fetchJson(`/api/home?country=${encodeURIComponent(this.region)}`),
+      this.fetchJson('/api/vietnam/discovery'),
+    ]);
+
+    if (homeRes.status === 'fulfilled' || vnRes.status === 'fulfilled') {
+      return {
+        mode: 'ytmusic',
+        home: homeRes.status === 'fulfilled' ? homeRes.value : { trending: [], popularArtists: [], sections: [] },
+        vietnam: vnRes.status === 'fulfilled' ? vnRes.value : null,
+      };
+    }
+
+    this.backendOnline = false;
+    // Fallback to Audius Open API so UI still plays full-length tracks if backend is offline
+    const host = await this.getAudiusHost();
     try {
-      const [home, vn] = await Promise.all([
-        this.fetchJson(`/api/home?country=${encodeURIComponent(this.region)}`),
-        this.fetchJson('/api/vietnam/discovery'),
-      ]);
-      return { mode: 'ytmusic', home, vietnam: vn };
+      const res = await fetch(`${host}/v1/tracks/trending?app_name=AuroraMusic&limit=16`);
+      const json = await res.json();
+      const tracks = (json?.data || []).map((t) => ({
+        id: `audius_${t.id}`,
+        videoId: null,
+        streamUrl: `${host}/v1/tracks/${t.id}/stream?app_name=AuroraMusic`,
+        title: t.title,
+        artist: t.user?.name || 'Unknown Artist',
+        durationSeconds: t.duration || 0,
+        thumbnail: t.artwork?.['480x480'] || t.artwork?.['150x150'] || '',
+        source: 'audius',
+      }));
+      return {
+        mode: 'fallback',
+        home: { trending: tracks, popularArtists: [], sections: [] },
+        vietnam: null,
+      };
     } catch {
-      this.backendOnline = false;
-      // Fallback to Audius Open API so UI still plays full-length tracks if backend is offline
-      const host = await this.getAudiusHost();
-      try {
-        const res = await fetch(`${host}/v1/tracks/trending?app_name=AuroraMusic&limit=16`);
-        const json = await res.json();
-        const tracks = (json?.data || []).map((t) => ({
-          id: `audius_${t.id}`,
-          videoId: null,
-          streamUrl: `${host}/v1/tracks/${t.id}/stream?app_name=AuroraMusic`,
-          title: t.title,
-          artist: t.user?.name || 'Unknown Artist',
-          durationSeconds: t.duration || 0,
-          thumbnail: t.artwork?.['480x480'] || t.artwork?.['150x150'] || '',
-          source: 'audius',
-        }));
-        return {
-          mode: 'fallback',
-          home: { trending: tracks, popularArtists: [], sections: [] },
-          vietnam: null,
-        };
-      } catch {
-        return { mode: 'offline', home: { trending: [], popularArtists: [], sections: [] }, vietnam: null };
-      }
+      return { mode: 'offline', home: { trending: [], popularArtists: [], sections: [] }, vietnam: null };
     }
   }
 
