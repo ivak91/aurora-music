@@ -47,16 +47,16 @@ export default function MiniPlayer() {
 
   return (
     <>
-      {/* Mobile Floating Mini Player */}
+      {/* Mobile Floating Mini Player — Liquid Glass */}
       <div
         onClick={() => setFullScreen(true, 'cover')}
-        className="lg:hidden fixed bottom-[70px] left-3 right-3 z-40 glass-panel rounded-2xl p-2.5 shadow-2xl cursor-pointer"
+        className="lg:hidden fixed bottom-[70px] left-3 right-3 z-40 glass-panel-heavy rounded-2xl p-2.5 cursor-pointer"
       >
         <div className="flex items-center gap-3">
           <img
             src={currentTrack.thumbnail}
             alt={currentTrack.title}
-            className="w-11 h-11 rounded-xl object-cover flex-shrink-0"
+            className="w-11 h-11 rounded-xl object-cover flex-shrink-0 shadow-lg"
           />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold truncate text-white">{currentTrack.title}</div>
@@ -68,19 +68,22 @@ export default function MiniPlayer() {
             </button>
             <button
               onClick={togglePlay}
-              className="w-10 h-10 rounded-full bg-[#A78BFA] text-[#09090D] flex items-center justify-center"
+              className="w-10 h-10 rounded-full btn-glow text-white flex items-center justify-center"
             >
               {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
             </button>
           </div>
         </div>
         <div className="mt-2 h-1 w-full bg-white/10 rounded-full overflow-hidden">
-          <div className="h-full bg-gradient-to-r from-[#A78BFA] to-[#60A5FA]" style={{ width: `${pct}%` }} />
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-[#A78BFA] to-[#60A5FA]"
+            style={{ width: `${pct}%` }}
+          />
         </div>
       </div>
 
-      {/* Desktop Bottom Player */}
-      <div className="hidden lg:flex fixed bottom-0 left-0 right-0 h-20 z-40 glass-panel px-6 items-center justify-between gap-6">
+      {/* Desktop Bottom Player — Liquid Glass */}
+      <div className="hidden lg:flex fixed bottom-0 left-0 right-0 h-20 z-40 glass-panel-heavy px-6 items-center justify-between gap-6">
         <div
           onClick={() => setFullScreen(true, 'cover')}
           className="flex items-center gap-3 w-72 min-w-0 cursor-pointer group"
@@ -88,7 +91,7 @@ export default function MiniPlayer() {
           <img
             src={currentTrack.thumbnail}
             alt={currentTrack.title}
-            className="w-12 h-12 rounded-xl object-cover flex-shrink-0"
+            className="w-12 h-12 rounded-xl object-cover flex-shrink-0 shadow-lg"
           />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold truncate group-hover:text-[#A78BFA] transition-colors">
@@ -101,7 +104,7 @@ export default function MiniPlayer() {
               e.stopPropagation();
               toggleFavorite(currentTrack);
             }}
-            className="p-1.5 text-[#A1A1AA] hover:text-white"
+            className="p-1.5 text-[#A1A1AA] hover:text-white transition-colors"
           >
             <Heart className={`w-4 h-4 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : ''}`} />
           </button>
@@ -115,16 +118,16 @@ export default function MiniPlayer() {
             >
               <Shuffle className="w-4 h-4" />
             </button>
-            <button onClick={prevTrack} className="p-1.5 text-[#A1A1AA] hover:text-white">
+            <button onClick={prevTrack} className="p-1.5 text-[#A1A1AA] hover:text-white transition-colors">
               <SkipBack className="w-5 h-5 fill-current" />
             </button>
             <button
               onClick={togglePlay}
-              className="w-10 h-10 rounded-full bg-white text-[#09090D] hover:scale-105 transition-transform flex items-center justify-center"
+              className="w-10 h-10 rounded-full bg-white text-[#09090D] hover:scale-105 transition-transform flex items-center justify-center shadow-[0_0_20px_rgba(255,255,255,0.15)]"
             >
               {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
             </button>
-            <button onClick={nextTrack} className="p-1.5 text-[#A1A1AA] hover:text-white">
+            <button onClick={nextTrack} className="p-1.5 text-[#A1A1AA] hover:text-white transition-colors">
               <SkipForward className="w-5 h-5 fill-current" />
             </button>
             <button
@@ -145,7 +148,7 @@ export default function MiniPlayer() {
               max={duration || 100}
               value={currentTime}
               onChange={(e) => seekTo(Number(e.target.value))}
-              className="flex-1 accent-[#A78BFA] h-1 cursor-pointer"
+              className="flex-1 h-1 cursor-pointer"
             />
             <span className="w-10">{formatTime(duration)}</span>
           </div>
@@ -154,19 +157,19 @@ export default function MiniPlayer() {
         <div className="flex items-center gap-2 w-64 justify-end">
           <button
             onClick={() => setFullScreen(true, 'lyrics')}
-            className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/10"
+            className="p-2 rounded-lg text-[#A1A1AA] hover:text-white btn-glass"
             title="Lời bài hát"
           >
             <Mic2 className="w-4 h-4" />
           </button>
           <button
             onClick={() => setFullScreen(true, 'queue')}
-            className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/10"
+            className="p-2 rounded-lg text-[#A1A1AA] hover:text-white btn-glass"
             title="Hàng đợi"
           >
             <ListMusic className="w-4 h-4" />
           </button>
-          <button onClick={toggleMute} className="p-2 text-[#A1A1AA] hover:text-white">
+          <button onClick={toggleMute} className="p-2 text-[#A1A1AA] hover:text-white transition-colors">
             {isMuted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
           <input
@@ -175,11 +178,11 @@ export default function MiniPlayer() {
             max={100}
             value={isMuted ? 0 : volume}
             onChange={(e) => setVolume(Number(e.target.value))}
-            className="w-20 accent-[#A78BFA] h-1 cursor-pointer"
+            className="w-20 h-1 cursor-pointer"
           />
           <button
             onClick={() => setFullScreen(true, 'cover')}
-            className="p-2 rounded-lg text-[#A1A1AA] hover:text-white hover:bg-white/10"
+            className="p-2 rounded-lg text-[#A1A1AA] hover:text-white btn-glass"
             title="Mở rộng"
           >
             <Maximize2 className="w-4 h-4" />

@@ -21,7 +21,7 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
         <h1 className="text-2xl font-extrabold">Thư viện cá nhân</h1>
         <button
           onClick={onCreatePlaylist}
-          className="px-4 py-2 rounded-xl bg-[#A78BFA] text-[#09090D] font-semibold text-xs flex items-center gap-1.5"
+          className="px-4 py-2 rounded-xl btn-glow text-white font-semibold text-xs flex items-center gap-1.5"
         >
           <Plus className="w-4 h-4" /> Tạo Playlist
         </button>
@@ -38,8 +38,8 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${
-              tab === t.id ? 'bg-[#A78BFA] text-[#09090D]' : 'bg-[#15151D] text-[#A1A1AA] border border-white/10'
+            className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
+              tab === t.id ? 'pill-active' : 'pill-inactive'
             }`}
           >
             {t.label}
@@ -58,10 +58,10 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
             <div
               key={pl.id}
               onClick={() => onOpenDetail('local-playlist', pl.id, pl)}
-              className="p-4 rounded-2xl bg-[#15151D] border border-white/5 hover:border-[#A78BFA]/40 cursor-pointer flex items-center gap-4"
+              className="p-4 rounded-2xl glass-card cursor-pointer flex items-center gap-4"
             >
               <div
-                className={`w-16 h-16 rounded-xl bg-gradient-to-br ${pl.gradient} flex items-center justify-center flex-shrink-0`}
+                className={`w-16 h-16 rounded-xl bg-gradient-to-br ${pl.gradient} flex items-center justify-center flex-shrink-0 shadow-lg`}
               >
                 <ListMusic className="w-7 h-7 text-white" />
               </div>
@@ -74,7 +74,7 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
                   e.stopPropagation();
                   deletePlaylist(pl.id);
                 }}
-                className="p-2 text-[#A1A1AA] hover:text-red-400"
+                className="p-2 text-[#A1A1AA] hover:text-red-400 transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -88,7 +88,7 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
           {favorites.length > 0 && (
             <button
               onClick={() => playList(favorites)}
-              className="px-4 py-2 rounded-full bg-white text-[#09090D] font-semibold text-xs inline-flex items-center gap-2"
+              className="px-4 py-2 rounded-full bg-white text-[#09090D] font-semibold text-xs inline-flex items-center gap-2 shadow-[0_0_16px_rgba(255,255,255,0.1)]"
             >
               <Play className="w-4 h-4 fill-current" /> Phát tất cả bài yêu thích
             </button>

@@ -54,7 +54,7 @@ export default function SettingsPage() {
         </p>
       </div>
 
-      <form onSubmit={handleSave} className="p-5 rounded-2xl bg-[#15151D] border border-white/10 space-y-4">
+      <form onSubmit={handleSave} className="p-5 rounded-2xl glass-panel-heavy space-y-4">
         <div className="flex items-center gap-2 font-semibold">
           <Server className="w-5 h-5 text-[#A78BFA]" />
           Kết nối Backend Aurora API (24/7)
@@ -67,7 +67,7 @@ export default function SettingsPage() {
             value={apiBase}
             onChange={(e) => setApiBase(e.target.value)}
             placeholder="https://api.auroramusic.vn"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090D] border border-white/10 text-sm focus:outline-none focus:border-[#A78BFA]"
+            className="w-full px-3.5 py-2.5 rounded-xl glass-input text-sm"
           />
         </div>
 
@@ -76,7 +76,7 @@ export default function SettingsPage() {
           <select
             value={region}
             onChange={(e) => setRegion(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl bg-[#09090D] border border-white/10 text-sm"
+            className="w-full px-3.5 py-2.5 rounded-xl glass-input text-sm"
           >
             <option value="VN">Việt Nam (VN)</option>
             <option value="US">Hoa Kỳ (US)</option>
@@ -87,7 +87,7 @@ export default function SettingsPage() {
 
         <button
           type="submit"
-          className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#A78BFA] to-[#60A5FA] text-[#09090D] font-semibold text-sm"
+          className="px-5 py-2.5 rounded-xl btn-glow text-white font-semibold text-sm"
         >
           Lưu & Kiểm tra kết nối
         </button>
@@ -96,10 +96,10 @@ export default function SettingsPage() {
           <div
             className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
               status.type === 'ok'
-                ? 'bg-emerald-500/15 text-emerald-300'
+                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/20'
                 : status.type === 'error'
-                ? 'bg-red-500/15 text-red-300'
-                : 'bg-white/10 text-white'
+                ? 'bg-red-500/15 text-red-300 border border-red-400/20'
+                : 'glass-panel text-white'
             }`}
           >
             {status.type === 'ok' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
@@ -108,7 +108,7 @@ export default function SettingsPage() {
         )}
       </form>
 
-      <div className="p-5 rounded-2xl bg-[#15151D] border border-white/10 space-y-3 text-xs text-[#A1A1AA]">
+      <div className="p-5 rounded-2xl glass-panel-heavy space-y-3 text-xs text-[#A1A1AA]">
         <div className="flex items-center gap-2 font-semibold text-white text-sm">
           <Smartphone className="w-4 h-4 text-[#60A5FA]" />
           Thông tin phiên bản & Cập nhật tự động
@@ -127,7 +127,7 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={handleCheckDesktopUpdate}
-              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-2"
+              className="px-4 py-2 rounded-xl btn-glass text-white text-xs font-semibold inline-flex items-center gap-2"
             >
               <RefreshCw className="w-3.5 h-3.5" /> Kiểm tra bản cập nhật Windows (.exe)
             </button>
@@ -136,14 +136,14 @@ export default function SettingsPage() {
         )}
       </div>
 
-      <div className="p-5 rounded-2xl bg-[#15151D] border border-red-500/20 flex items-center justify-between">
+      <div className="p-5 rounded-2xl glass-panel border-red-500/20 flex items-center justify-between">
         <div>
           <div className="font-semibold text-sm text-white">Xóa toàn bộ dữ liệu cục bộ</div>
           <div className="text-xs text-[#A1A1AA]">Xóa Playlist, Yêu thích và Lịch sử trong IndexedDB.</div>
         </div>
         <button
           onClick={clearAllData}
-          className="px-4 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-300 text-xs font-semibold inline-flex items-center gap-1.5"
+          className="px-4 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
         >
           <Trash2 className="w-4 h-4" /> Xóa dữ liệu
         </button>

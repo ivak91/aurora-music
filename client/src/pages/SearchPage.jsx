@@ -66,12 +66,12 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Tìm bài hát, nghệ sĩ, album, nhạc remix..."
-          className="w-full pl-12 pr-10 py-3.5 rounded-2xl bg-[#15151D] border border-white/10 text-sm focus:outline-none focus:border-[#A78BFA]"
+          className="w-full pl-12 pr-10 py-3.5 rounded-2xl glass-input text-sm"
         />
         {query && (
           <button
             onClick={() => setQuery('')}
-            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#A1A1AA] hover:text-white"
+            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#A1A1AA] hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -83,10 +83,8 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
           <button
             key={f.id}
             onClick={() => setFilter(f.id)}
-            className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
-              filter === f.id
-                ? 'bg-[#A78BFA] text-[#09090D]'
-                : 'bg-[#15151D] text-[#A1A1AA] hover:text-white border border-white/10'
+            className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
+              filter === f.id ? 'pill-active' : 'pill-inactive'
             }`}
           >
             {f.label}
@@ -103,7 +101,7 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
                 <button
                   key={tag}
                   onClick={() => setQuery(tag)}
-                  className="px-3.5 py-2 rounded-xl bg-[#15151D] hover:bg-white/10 border border-white/5 text-xs text-white"
+                  className="px-3.5 py-2 rounded-xl glass-card text-xs text-white"
                 >
                   {tag}
                 </button>
@@ -117,7 +115,7 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
               {searchHistory.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between p-2.5 rounded-xl hover:bg-white/5"
+                  className="flex items-center justify-between p-2.5 rounded-xl hover:bg-white/[0.04] transition-colors"
                 >
                   <button
                     onClick={() => setQuery(item.query)}
@@ -128,7 +126,7 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
                   </button>
                   <button
                     onClick={() => removeSearchHistory(item.id)}
-                    className="p-1 text-[#A1A1AA] hover:text-white"
+                    className="p-1 text-[#A1A1AA] hover:text-white transition-colors"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -145,7 +143,7 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
             <button
               key={s}
               onClick={() => setQuery(s)}
-              className="px-3 py-1 rounded-full bg-white/5 hover:bg-white/10 text-xs text-[#A1A1AA] whitespace-nowrap"
+              className="px-3 py-1 rounded-full pill-inactive text-xs whitespace-nowrap"
             >
               {s}
             </button>
@@ -156,7 +154,7 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
       {loading && (
         <div className="space-y-2">
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="h-14 rounded-xl bg-white/5 animate-pulse" />
+            <div key={i} className="h-14 rounded-xl shimmer" />
           ))}
         </div>
       )}

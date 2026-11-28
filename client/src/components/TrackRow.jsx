@@ -24,8 +24,10 @@ export default function TrackRow({ track, index, list, onAddToPlaylist, openFull
   return (
     <div
       onClick={handlePlay}
-      className={`group flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-colors ${
-        isActive ? 'bg-[#A78BFA]/15 border border-[#A78BFA]/30' : 'hover:bg-white/5 border border-transparent'
+      className={`group flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-all duration-200 ${
+        isActive
+          ? 'glass-panel border-[#A78BFA]/30 shadow-[0_0_20px_rgba(167,139,250,0.1)]'
+          : 'hover:bg-white/[0.04] border border-transparent'
       }`}
     >
       <div className="w-6 text-center text-xs text-[#A1A1AA] hidden sm:block">
@@ -60,14 +62,14 @@ export default function TrackRow({ track, index, list, onAddToPlaylist, openFull
       <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
         <button
           onClick={() => toggleFavorite(track)}
-          className="p-2 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white"
+          className="p-2 rounded-lg hover:bg-white/[0.08] text-[#A1A1AA] hover:text-white transition-colors"
           title="Yêu thích"
         >
           <Heart className={`w-4 h-4 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : ''}`} />
         </button>
         <button
           onClick={() => addToQueue(track)}
-          className="p-2 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white hidden sm:inline-flex"
+          className="p-2 rounded-lg hover:bg-white/[0.08] text-[#A1A1AA] hover:text-white hidden sm:inline-flex transition-colors"
           title="Thêm vào hàng đợi"
         >
           <ListPlus className="w-4 h-4" />
@@ -75,7 +77,7 @@ export default function TrackRow({ track, index, list, onAddToPlaylist, openFull
         {onAddToPlaylist && (
           <button
             onClick={() => onAddToPlaylist(track)}
-            className="p-2 rounded-lg hover:bg-white/10 text-[#A1A1AA] hover:text-white"
+            className="p-2 rounded-lg hover:bg-white/[0.08] text-[#A1A1AA] hover:text-white transition-colors"
             title="Thêm vào Playlist"
           >
             <MoreHorizontal className="w-4 h-4" />

@@ -44,18 +44,11 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
 
   return (
     <div className="space-y-8 pb-10">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">{getGreeting()}</h1>
-          <p className="text-sm text-[#A1A1AA] mt-1">
-            Khám phá nhạc Việt Nam, Remix & DJ, Album và bảng xếp hạng mới nhất.
-          </p>
-        </div>
-        {data?.mode === 'fallback' && (
-          <div className="text-xs px-3 py-1.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/20">
-            Chế độ dự phòng (Audius) — Bật Backend Python để mở kho YouTube Music Việt Nam
-          </div>
-        )}
+      <div>
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">{getGreeting()}</h1>
+        <p className="text-sm text-[#A1A1AA] mt-1">
+          Khám phá nhạc Việt Nam, Remix & DJ, Album và bảng xếp hạng mới nhất.
+        </p>
       </div>
 
       {history.length > 0 && (
@@ -69,7 +62,7 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
       {loading ? (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="h-56 rounded-2xl bg-white/5 animate-pulse" />
+            <div key={i} className="h-56 rounded-2xl shimmer" />
           ))}
         </div>
       ) : (

@@ -50,35 +50,37 @@ export default function App() {
     <div className="min-h-screen aurora-gradient text-white flex">
       <PlayerEngine />
 
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex flex-col w-60 fixed inset-y-0 left-0 bg-[#0D0D14]/90 border-r border-white/5 p-5 z-30">
-        <div className="flex items-center gap-2.5 mb-8">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#A78BFA] to-[#60A5FA] flex items-center justify-center">
-            <Disc3 className="w-5 h-5 text-[#09090D]" />
+      {/* Desktop Sidebar — Liquid Glass */}
+      <aside className="hidden lg:flex flex-col w-60 fixed inset-y-0 left-0 z-30 glass-panel-heavy rounded-r-2xl">
+        <div className="p-5">
+          <div className="flex items-center gap-2.5 mb-8">
+            <div className="w-9 h-9 rounded-xl btn-glow flex items-center justify-center">
+              <Disc3 className="w-5 h-5 text-white" />
+            </div>
+            <span className="font-extrabold text-lg tracking-tight">Aurora Music</span>
           </div>
-          <span className="font-extrabold text-lg tracking-tight">Aurora Music</span>
-        </div>
 
-        <nav className="space-y-1.5 flex-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = !detail && activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => switchTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                  active
-                    ? 'bg-[#A78BFA]/20 text-[#A78BFA]'
-                    : 'text-[#A1A1AA] hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
+          <nav className="space-y-1">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = !detail && activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => switchTab(item.id)}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+                    active
+                      ? 'bg-[#A78BFA]/20 text-[#A78BFA] shadow-[0_0_16px_rgba(167,139,250,0.15)]'
+                      : 'text-[#A1A1AA] hover:text-white hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       </aside>
 
       {/* Main Content */}
@@ -111,8 +113,8 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 h-16 z-40 glass-panel flex items-center justify-around px-2">
+      {/* Mobile Bottom Navigation — Liquid Glass */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 h-16 z-40 glass-panel-heavy flex items-center justify-around px-2">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = !detail && activeTab === item.id;
@@ -120,7 +122,7 @@ export default function App() {
             <button
               key={item.id}
               onClick={() => switchTab(item.id)}
-              className={`flex flex-col items-center gap-1 px-3 py-1 ${
+              className={`flex flex-col items-center gap-1 px-3 py-1 transition-colors ${
                 active ? 'text-[#A78BFA]' : 'text-[#A1A1AA]'
               }`}
             >

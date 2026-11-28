@@ -86,26 +86,29 @@ export default function FullScreenPlayer() {
   if (!isFullScreen || !currentTrack) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#09090D] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-[#050508] flex flex-col overflow-hidden">
+      {/* Blurred album art background */}
       <div
-        className="absolute inset-0 opacity-25 blur-3xl scale-110 pointer-events-none"
+        className="absolute inset-0 opacity-20 blur-3xl scale-125 pointer-events-none"
         style={{
           backgroundImage: currentTrack.thumbnail ? `url(${currentTrack.thumbnail})` : undefined,
           backgroundSize: 'cover',
           backgroundPosition: 'center',
         }}
       />
+      {/* Extra glass overlay */}
+      <div className="absolute inset-0 bg-[#050508]/40 backdrop-blur-sm pointer-events-none" />
 
       {/* Header */}
       <div className="relative z-10 flex items-center justify-between px-5 pt-5 pb-3">
         <button
           onClick={() => setFullScreen(false)}
-          className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white"
+          className="p-2 rounded-full btn-glass text-white"
         >
           <ChevronDown className="w-6 h-6" />
         </button>
 
-        <div className="flex items-center gap-1 bg-white/10 p-1 rounded-full">
+        <div className="flex items-center gap-1 glass-panel p-1 rounded-full">
           {[
             { id: 'cover', label: 'Nhạc', icon: Disc3 },
             { id: 'lyrics', label: 'Lời', icon: Mic2 },
@@ -116,8 +119,8 @@ export default function FullScreenPlayer() {
               <button
                 key={tab.id}
                 onClick={() => setFullScreenTab(tab.id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                  fullScreenTab === tab.id ? 'bg-[#A78BFA] text-[#09090D]' : 'text-white/80 hover:text-white'
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-200 ${
+                  fullScreenTab === tab.id ? 'pill-active' : 'text-white/80 hover:text-white'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -127,13 +130,13 @@ export default function FullScreenPlayer() {
           })}
         </div>
 
-        <button onClick={() => toggleFavorite(currentTrack)} className="p-2 rounded-full bg-white/10 hover:bg-white/20">
+        <button onClick={() => toggleFavorite(currentTrack)} className="p-2 rounded-full btn-glass">
           <Heart className={`w-5 h-5 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : 'text-white'}`} />
         </button>
       </div>
 
       {playerError && (
-        <div className="relative z-10 mx-auto max-w-xl px-4 py-2 rounded-xl bg-red-500/20 border border-red-400/30 text-xs text-red-200 text-center">
+        <div className="relative z-10 mx-auto max-w-xl px-4 py-2 rounded-xl glass-panel border-red-400/30 text-xs text-red-200 text-center">
           {playerError}
         </div>
       )}
@@ -145,7 +148,7 @@ export default function FullScreenPlayer() {
             <img
               src={currentTrack.thumbnail}
               alt={currentTrack.title}
-              className="w-72 h-72 sm:w-80 sm:h-80 rounded-3xl object-cover shadow-2xl border border-white/10"
+              className="w-72 h-72 sm:w-80 sm:h-80 rounded-3xl object-cover shadow-[0_20px_60px_rgba(0,0,0,0.6)] border border-white/10"
             />
             <div className="mt-6 text-center w-full">
               <h2 className="text-2xl font-bold truncate">{currentTrack.title}</h2>
@@ -203,8 +206,8 @@ export default function FullScreenPlayer() {
               <div
                 key={`${item.id}-${idx}`}
                 onClick={() => playTrack(item, queue, true)}
-                className={`flex items-center gap-3 p-2.5 rounded-xl cursor-pointer ${
-                  idx === currentIndex ? 'bg-[#A78BFA]/20 border border-[#A78BFA]/40' : 'bg-white/5 hover:bg-white/10'
+                className={`flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-all duration-200 ${
+                  idx === currentIndex ? 'glass-panel border-[#A78BFA]/40' : 'bg-white/[0.03] hover:bg-white/[0.07]'
                 }`}
               >
                 <img src={item.thumbnail} alt={item.title} className="w-10 h-10 rounded-lg object-cover" />
@@ -217,7 +220,7 @@ export default function FullScreenPlayer() {
                     e.stopPropagation();
                     removeFromQueue(idx);
                   }}
-                  className="p-2 text-[#A1A1AA] hover:text-red-400"
+                  className="p-2 text-[#A1A1AA] hover:text-red-400 transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -237,7 +240,7 @@ export default function FullScreenPlayer() {
             max={duration || 100}
             value={currentTime}
             onChange={(e) => seekTo(Number(e.target.value))}
-            className="flex-1 accent-[#A78BFA] h-1.5 cursor-pointer"
+            className="flex-1 h-1.5 cursor-pointer"
           />
           <span className="w-10">{formatTime(duration)}</span>
         </div>
@@ -245,25 +248,25 @@ export default function FullScreenPlayer() {
         <div className="mt-5 flex items-center justify-between">
           <button
             onClick={toggleShuffle}
-            className={`p-2 ${shuffle ? 'text-[#A78BFA]' : 'text-[#A1A1AA] hover:text-white'}`}
+            className={`p-2 transition-colors ${shuffle ? 'text-[#A78BFA]' : 'text-[#A1A1AA] hover:text-white'}`}
           >
             <Shuffle className="w-5 h-5" />
           </button>
-          <button onClick={prevTrack} className="p-2 text-white hover:scale-105">
+          <button onClick={prevTrack} className="p-2 text-white hover:scale-105 transition-transform">
             <SkipBack className="w-7 h-7 fill-current" />
           </button>
           <button
             onClick={togglePlay}
-            className="w-16 h-16 rounded-full bg-white text-[#09090D] flex items-center justify-center shadow-xl hover:scale-105 transition-transform"
+            className="w-16 h-16 rounded-full bg-white text-[#09090D] flex items-center justify-center shadow-[0_0_30px_rgba(255,255,255,0.2)] hover:scale-105 transition-transform"
           >
             {isPlaying ? <Pause className="w-7 h-7 fill-current" /> : <Play className="w-7 h-7 fill-current ml-1" />}
           </button>
-          <button onClick={nextTrack} className="p-2 text-white hover:scale-105">
+          <button onClick={nextTrack} className="p-2 text-white hover:scale-105 transition-transform">
             <SkipForward className="w-7 h-7 fill-current" />
           </button>
           <button
             onClick={cycleRepeat}
-            className={`p-2 relative ${repeat !== 'off' ? 'text-[#A78BFA]' : 'text-[#A1A1AA] hover:text-white'}`}
+            className={`p-2 relative transition-colors ${repeat !== 'off' ? 'text-[#A78BFA]' : 'text-[#A1A1AA] hover:text-white'}`}
           >
             <Repeat className="w-5 h-5" />
             {repeat === 'one' && <span className="text-[10px] font-bold absolute top-0 right-0">1</span>}

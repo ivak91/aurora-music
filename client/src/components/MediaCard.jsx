@@ -5,7 +5,7 @@ export default function MediaCard({ item, onClick, isArtist = false }) {
   return (
     <button
       onClick={onClick}
-      className="group flex-shrink-0 w-40 sm:w-44 text-left p-3 rounded-2xl bg-[#15151D]/80 hover:bg-[#1E1E2A] border border-white/5 transition-all"
+      className="group flex-shrink-0 w-40 sm:w-44 text-left p-3 rounded-2xl glass-card"
     >
       <div className={`relative w-full aspect-square mb-3 overflow-hidden bg-white/5 ${isArtist ? 'rounded-full' : 'rounded-xl'}`}>
         {item.thumbnail ? (
@@ -18,7 +18,7 @@ export default function MediaCard({ item, onClick, isArtist = false }) {
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-[#A78BFA]/40 to-[#60A5FA]/40" />
         )}
-        <div className="absolute right-2 bottom-2 w-10 h-10 rounded-full bg-[#A78BFA] text-[#09090D] flex items-center justify-center shadow-lg opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all">
+        <div className="absolute right-2 bottom-2 w-10 h-10 rounded-full btn-glow text-white flex items-center justify-center shadow-lg opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300">
           <Play className="w-5 h-5 fill-current ml-0.5" />
         </div>
       </div>

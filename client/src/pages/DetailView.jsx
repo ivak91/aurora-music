@@ -58,22 +58,22 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
 
   return (
     <div className="space-y-6 pb-10">
-      <button onClick={onBack} className="inline-flex items-center gap-2 text-sm text-[#A1A1AA] hover:text-white">
+      <button onClick={onBack} className="inline-flex items-center gap-2 text-sm text-[#A1A1AA] hover:text-white transition-colors">
         <ArrowLeft className="w-4 h-4" /> Quay lại
       </button>
 
       {loading ? (
-        <div className="h-48 rounded-2xl bg-white/5 animate-pulse" />
+        <div className="h-48 rounded-2xl shimmer" />
       ) : !viewData ? (
         <p className="text-sm text-[#A1A1AA]">Không thể tải dữ liệu chi tiết. Hãy kiểm tra kết nối Backend.</p>
       ) : (
         <>
-          <div className="flex flex-col sm:flex-row items-center sm:items-end gap-5 p-5 rounded-3xl bg-[#15151D] border border-white/5">
+          <div className="flex flex-col sm:flex-row items-center sm:items-end gap-5 p-5 rounded-3xl glass-panel-heavy">
             {viewData.thumbnail ? (
               <img
                 src={viewData.thumbnail}
                 alt={viewData.title || viewData.name}
-                className={`w-36 h-36 sm:w-44 sm:h-44 object-cover shadow-xl ${
+                className={`w-36 h-36 sm:w-44 sm:h-44 object-cover shadow-[0_16px_48px_rgba(0,0,0,0.5)] ${
                   detail.type === 'artist' ? 'rounded-full' : 'rounded-2xl'
                 }`}
               />
@@ -96,13 +96,13 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
                   <>
                     <button
                       onClick={() => playList(tracks, 0, false)}
-                      className="px-5 py-2.5 rounded-full bg-[#A78BFA] text-[#09090D] font-semibold text-sm inline-flex items-center gap-2"
+                      className="px-5 py-2.5 rounded-full btn-glow text-white font-semibold text-sm inline-flex items-center gap-2"
                     >
                       <Play className="w-4 h-4 fill-current" /> Phát tất cả
                     </button>
                     <button
                       onClick={() => playList(tracks, 0, true)}
-                      className="px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-sm inline-flex items-center gap-2"
+                      className="px-4 py-2.5 rounded-full btn-glass text-sm inline-flex items-center gap-2 text-white"
                     >
                       <Shuffle className="w-4 h-4" /> Trộn bài
                     </button>
@@ -113,8 +113,8 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
                     onClick={() =>
                       toggleFollowArtist({ id: viewData.id, name: viewData.name, thumbnail: viewData.thumbnail })
                     }
-                    className={`px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2 border ${
-                      isFollowed ? 'border-[#A78BFA] text-[#A78BFA]' : 'border-white/15 text-white'
+                    className={`px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2 border transition-all ${
+                      isFollowed ? 'border-[#A78BFA] text-[#A78BFA]' : 'border-white/15 text-white hover:border-white/30'
                     }`}
                   >
                     <Heart className={`w-4 h-4 ${isFollowed ? 'fill-current' : ''}`} />
@@ -131,8 +131,8 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
                         thumbnail: viewData.thumbnail,
                       })
                     }
-                    className={`px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2 border ${
-                      isSavedAlbum ? 'border-[#A78BFA] text-[#A78BFA]' : 'border-white/15 text-white'
+                    className={`px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2 border transition-all ${
+                      isSavedAlbum ? 'border-[#A78BFA] text-[#A78BFA]' : 'border-white/15 text-white hover:border-white/30'
                     }`}
                   >
                     <Heart className={`w-4 h-4 ${isSavedAlbum ? 'fill-current' : ''}`} />
@@ -153,19 +153,19 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
                   <div className="flex items-center gap-0.5">
                     <button
                       onClick={() => moveTrackInPlaylist(viewData.id, idx, -1)}
-                      className="p-1.5 text-[#A1A1AA] hover:text-white"
+                      className="p-1.5 text-[#A1A1AA] hover:text-white transition-colors"
                     >
                       <ArrowUp className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => moveTrackInPlaylist(viewData.id, idx, 1)}
-                      className="p-1.5 text-[#A1A1AA] hover:text-white"
+                      className="p-1.5 text-[#A1A1AA] hover:text-white transition-colors"
                     >
                       <ArrowDown className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => removeTrackFromPlaylist(viewData.id, track.id)}
-                      className="p-1.5 text-[#A1A1AA] hover:text-red-400"
+                      className="p-1.5 text-[#A1A1AA] hover:text-red-400 transition-colors"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
