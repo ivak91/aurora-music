@@ -1,4 +1,4 @@
-# Aurora Music v4 — Hệ sinh thái Nghe nhạc 24/7 (`.exe` • `.ipa` • `.apk`)
+# Aurora Music v4 — Hệ sinh thái Nghe nhạc 24/7
 
 **Aurora Music v4** được nâng cấp lên kiến trúc **3 tầng tách biệt (24/7 Docker Backend + Cloud UI OTA + Vỏ ứng dụng Native)**, giúp bạn chạy ổn định 24/7, xuất đồng thời 3 định dạng **Windows `.exe`**, **iOS `.ipa`**, **Android `.apk`** và nâng cấp giao diện cho cả 3 thiết bị chỉ bằng 1 lệnh `git push`.
 
