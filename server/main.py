@@ -100,19 +100,40 @@ detail_cache = HybridCache("detail", maxsize=300, ttl=3600)   # 1 hour
 lyrics_cache = HybridCache("lyrics", maxsize=500, ttl=86400)  # 24 hours
 
 
-def pick_thumbnail(thumbnails: Optional[List[Dict[str, Any]]]) -> str:
+GOOGLE_IMG_HOSTS = (
+    "lh3.googleusercontent.com",
+    "lh3.ggpht.com",
+    "yt3.ggpht.com",
+    "yt3.googleusercontent.com",
+)
+YTIMG_VID_RE = re.compile(r"/vi(?:_webp)?/([a-zA-Z0-9_-]{11})/")
+
+
+def pick_thumbnail(thumbnails: Optional[List[Dict[str, Any]]], video_id: Optional[str] = None) -> str:
     if not thumbnails:
-        return ""
-    # Pick the largest resolution thumbnail available
+        return f"https://i.ytimg.com/vi/{video_id}/sddefault.jpg" if video_id else ""
     best = max(
         thumbnails,
         key=lambda t: (t.get("width") or 0) * (t.get("height") or 0),
         default=thumbnails[-1],
     )
-    url = best.get("url", "") or ""
-    if ("lh3.googleusercontent.com" in url or "yt3.ggpht.com" in url) and "=" in url:
-        base = url.split("=")[0]
-        return f"{base}=w1200-h1200-l95-rj"
+    url = (best.get("url") or "").strip()
+    if not url:
+        return f"https://i.ytimg.com/vi/{video_id}/sddefault.jpg" if video_id else ""
+
+    if any(host in url for host in GOOGLE_IMG_HOSTS):
+        base = re.sub(r"=[a-zA-Z0-9_-]+$", "", url.split("?")[0])
+        return f"{base}=w1200-h1200-l90-rj"
+
+    # YouTube Music often returns tiny 120x120 crops via i.ytimg.com/.../sddefault.jpg?sqp=...
+    # Stripping ?sqp=... restores crisp resolution; client HdImage upgrades further to maxresdefault/hq720.
+    if "ytimg.com" in url:
+        m = YTIMG_VID_RE.search(url)
+        vid = (m.group(1) if m else None) or video_id
+        if vid:
+            return f"https://i.ytimg.com/vi/{vid}/sddefault.jpg"
+        return url.split("?")[0]
+
     return url
 
 
@@ -135,7 +156,7 @@ def normalize_track(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "albumId": album.get("id") if isinstance(album, dict) else None,
         "duration": item.get("duration") or "",
         "durationSeconds": item.get("duration_seconds") or 0,
-        "thumbnail": pick_thumbnail(item.get("thumbnails")),
+        "thumbnail": pick_thumbnail(item.get("thumbnails"), video_id=video_id),
         "isExplicit": bool(item.get("isExplicit", False)),
         "source": "youtube",
     }
@@ -163,7 +184,7 @@ def safe_search(query: str, filter_type: str = "songs", limit: int = 12) -> List
 def health_check():
     return {
         "status": "ok",
-        "version": "4.2.0",
+        "version": "4.2.1",
         "provider": "ytmusicapi",
         "ytmusicapiVersion": getattr(ytmusicapi, "__version__", "unknown"),
         "cache": home_cache.backend_name,

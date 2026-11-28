@@ -3,6 +3,7 @@ import { Heart, ListPlus, Play, MoreHorizontal } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { formatTime } from '../utils/format';
+import HdImage from './HdImage';
 
 export default function TrackRow({ track, index, list, onAddToPlaylist, openFullScreenOnPlay = false }) {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
@@ -45,12 +46,15 @@ export default function TrackRow({ track, index, list, onAddToPlaylist, openFull
         )}
       </div>
 
-      <img
-        src={track.thumbnail || 'https://placehold.co/96x96/10121B/A78BFA?text=%E2%99%AA'}
-        alt={track.title}
-        loading="lazy"
-        className="w-11 h-11 rounded-xl object-cover bg-black/40 border border-white/[0.08] flex-shrink-0 shadow-md"
-      />
+      <div className="w-11 h-11 rounded-xl overflow-hidden bg-black/40 border border-white/[0.08] flex-shrink-0 shadow-md">
+        <HdImage
+          src={track.thumbnail || 'https://placehold.co/96x96/10121B/A78BFA?text=%E2%99%AA'}
+          videoId={track.videoId}
+          alt={track.title}
+          loading="lazy"
+          className="w-full h-full object-cover"
+        />
+      </div>
 
       <div className="min-w-0 flex-1">
         <div className={`text-sm font-medium truncate ${isActive ? 'text-[#C4B5FD]' : 'text-[#F4F5F8]'}`}>

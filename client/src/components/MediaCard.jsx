@@ -1,15 +1,8 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Play } from 'lucide-react';
-import { getHighResThumbnail } from '../utils/format';
+import HdImage from './HdImage';
 
 export default function MediaCard({ item, onClick, isArtist = false, fullWidth = false }) {
-  const hdThumb = getHighResThumbnail(item.thumbnail);
-  const [src, setSrc] = useState(hdThumb);
-
-  React.useEffect(() => {
-    setSrc(getHighResThumbnail(item.thumbnail));
-  }, [item.thumbnail]);
-
   return (
     <button
       onClick={onClick}
@@ -22,14 +15,12 @@ export default function MediaCard({ item, onClick, isArtist = false, fullWidth =
           isArtist ? 'rounded-full' : 'rounded-xl'
         }`}
       >
-        {src ? (
-          <img
-            src={src}
+        {item.thumbnail || item.videoId ? (
+          <HdImage
+            src={item.thumbnail}
+            videoId={item.videoId}
             alt={item.title || item.name}
             loading="lazy"
-            onError={() => {
-              if (src !== item.thumbnail) setSrc(item.thumbnail || '');
-            }}
             className="w-full h-full object-cover group-hover:scale-[1.06] transition-transform duration-500 ease-out"
           />
         ) : (

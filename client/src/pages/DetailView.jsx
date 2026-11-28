@@ -6,6 +6,7 @@ import { useLibraryStore } from '../stores/useLibraryStore';
 import { getHighResThumbnail } from '../utils/format';
 import TrackRow from '../components/TrackRow';
 import MediaCard from '../components/MediaCard';
+import HdImage from '../components/HdImage';
 
 export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlaylist }) {
   const [data, setData] = useState(null);
@@ -89,13 +90,17 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
 
             <div className="relative z-10 flex-shrink-0">
               {hdThumb ? (
-                <img
-                  src={hdThumb}
-                  alt={viewData.title || viewData.name}
-                  className={`w-36 h-36 sm:w-44 sm:h-44 object-cover shadow-2xl border border-white/15 ${
+                <div
+                  className={`w-36 h-36 sm:w-44 sm:h-44 overflow-hidden shadow-2xl border border-white/15 bg-black/40 ${
                     detail.type === 'artist' ? 'rounded-full' : 'rounded-2xl'
                   }`}
-                />
+                >
+                  <HdImage
+                    src={viewData.thumbnail || detail?.meta?.thumbnail}
+                    alt={viewData.title || viewData.name}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
               ) : (
                 <div
                   className={`w-36 h-36 rounded-2xl bg-gradient-to-br ${

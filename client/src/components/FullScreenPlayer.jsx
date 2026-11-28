@@ -22,7 +22,8 @@ import { usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { musicProvider } from '../providers/musicProvider';
-import { formatTime, getHighResThumbnail, parseLrc } from '../utils/format';
+import { formatTime, getHighResThumbnail, isLetterboxedYtThumb, parseLrc } from '../utils/format';
+import HdImage from './HdImage';
 
 const SPECTRUM_BARS = [
   { h: 14, dur: '0.92s', delay: '0.00s' },
@@ -48,8 +49,8 @@ const SPECTRUM_BARS = [
 ];
 
 const BACKDROP_MODES = [
-  { id: 'vivid', label: 'Sống động', icon: Sparkles },
   { id: 'sharp', label: 'Nền rõ nét', icon: ImageIcon },
+  { id: 'vivid', label: 'Sống động', icon: Sparkles },
   { id: 'minimal', label: 'Tối sâu', icon: Moon },
 ];
 
@@ -82,24 +83,24 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const [lyricsData, setLyricsData] = useState(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [backdropMode, setBackdropMode] = useState(
-    () => localStorage.getItem('aurora_backdrop_mode') || 'vivid'
+    () => localStorage.getItem('aurora_backdrop_mode_v2') || 'sharp'
   );
   const [artSrc, setArtSrc] = useState('');
   const activeLineRef = useRef(null);
 
   useEffect(() => {
-    if (!currentTrack?.thumbnail) {
+    if (!currentTrack?.thumbnail && !currentTrack?.videoId) {
       setArtSrc('');
       return;
     }
-    setArtSrc(getHighResThumbnail(currentTrack.thumbnail));
-  }, [currentTrack?.id, currentTrack?.thumbnail]);
+    setArtSrc(getHighResThumbnail(currentTrack.thumbnail, currentTrack.videoId));
+  }, [currentTrack?.id, currentTrack?.thumbnail, currentTrack?.videoId]);
 
   const cycleBackdrop = () => {
     const idx = BACKDROP_MODES.findIndex((m) => m.id === backdropMode);
     const next = BACKDROP_MODES[(idx + 1) % BACKDROP_MODES.length].id;
     setBackdropMode(next);
-    localStorage.setItem('aurora_backdrop_mode', next);
+    localStorage.setItem('aurora_backdrop_mode_v2', next);
   };
 
   const loadLyrics = useCallback((track) => {
@@ -189,21 +190,25 @@ export default function FullScreenPlayer({ onOpenArtist }) {
         </>
       )}
 
-      {artSrc && backdropMode === 'sharp' && (
+      {(artSrc || currentTrack.videoId) && backdropMode === 'sharp' && (
         <>
           {/* Crisp, high-resolution full-bleed artwork background without muddy blur */}
-          <img
-            src={artSrc}
+          <HdImage
+            src={currentTrack.thumbnail}
+            videoId={currentTrack.videoId}
+            cropLetterbox={false}
             alt=""
             aria-hidden="true"
-            onError={() => setArtSrc(currentTrack.thumbnail || '')}
-            className="absolute inset-0 w-full h-full object-cover object-center scale-[1.03] brightness-[0.44] contrast-[1.08] saturate-[1.2] pointer-events-none transition-all duration-700"
+            onResolvedUrl={setArtSrc}
+            className={`absolute inset-0 w-full h-full object-cover object-center brightness-[0.48] contrast-[1.08] saturate-[1.18] pointer-events-none transition-all duration-700 ${
+              isLetterboxedYtThumb(artSrc) ? 'scale-[1.18]' : 'scale-[1.02]'
+            }`}
           />
           <div
             className="absolute inset-0 pointer-events-none"
             style={{
               background:
-                'linear-gradient(180deg, rgba(5,6,11,0.58) 0%, rgba(5,6,11,0.22) 45%, rgba(5,6,11,0.78) 100%)',
+                'radial-gradient(circle at 30% 45%, rgba(5,6,11,0.22) 0%, rgba(5,6,11,0.55) 60%, rgba(5,6,11,0.84) 100%)',
             }}
           />
         </>
@@ -318,23 +323,26 @@ export default function FullScreenPlayer({ onOpenArtist }) {
                     }}
                   >
                     <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-white/20">
-                      {artSrc && <img src={artSrc} alt="" className="w-full h-full object-cover" />}
+                      <HdImage src={currentTrack.thumbnail} videoId={currentTrack.videoId} alt="" className="w-full h-full object-cover" />
                     </div>
                   </div>
                 </div>
 
                 {/* Crisp HD Cover Frame */}
                 <div className="relative p-2 rounded-[30px] liquid-glass shadow-[0_28px_70px_rgba(0,0,0,0.65)]">
-                  <img
-                    src={artSrc || currentTrack.thumbnail}
-                    alt={currentTrack.title}
-                    onError={() => {
-                      if (artSrc !== currentTrack.thumbnail) setArtSrc(currentTrack.thumbnail || '');
-                    }}
-                    className={`w-64 h-64 sm:w-80 sm:h-80 rounded-[24px] object-cover transition-transform duration-500 ${
+                  <div
+                    className={`w-64 h-64 sm:w-80 sm:h-80 rounded-[24px] overflow-hidden bg-black/50 transition-transform duration-500 ${
                       isPlaying ? 'scale-100' : 'scale-[0.97] opacity-90'
                     }`}
-                  />
+                  >
+                    <HdImage
+                      src={currentTrack.thumbnail}
+                      videoId={currentTrack.videoId}
+                      alt={currentTrack.title}
+                      onResolvedUrl={setArtSrc}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -461,11 +469,9 @@ export default function FullScreenPlayer({ onOpenArtist }) {
                         onClick={() => playTrack(item, queue, true)}
                         className="w-full flex items-center gap-3 p-2 rounded-2xl hover:bg-white/[0.08] text-left transition-colors"
                       >
-                        <img
-                          src={getHighResThumbnail(item.thumbnail)}
-                          alt={item.title}
-                          className="w-9 h-9 rounded-lg object-cover border border-white/10 flex-shrink-0"
-                        />
+                        <div className="w-9 h-9 rounded-lg overflow-hidden border border-white/10 flex-shrink-0 bg-black/40">
+                          <HdImage src={item.thumbnail} videoId={item.videoId} alt={item.title} className="w-full h-full object-cover" />
+                        </div>
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-semibold text-white truncate">{item.title}</div>
                           <div className="text-[11px] text-[#9CA1B4] truncate">{item.artist}</div>
@@ -562,11 +568,9 @@ export default function FullScreenPlayer({ onOpenArtist }) {
                     : 'liquid-glass hover:border-white/25'
                 }`}
               >
-                <img
-                  src={getHighResThumbnail(item.thumbnail)}
-                  alt={item.title}
-                  className="w-10 h-10 rounded-xl object-cover border border-white/10"
-                />
+                <div className="w-10 h-10 rounded-xl overflow-hidden border border-white/10 flex-shrink-0 bg-black/40">
+                  <HdImage src={item.thumbnail} videoId={item.videoId} alt={item.title} className="w-full h-full object-cover" />
+                </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium truncate text-white">{item.title}</div>
                   <div className="text-xs text-[#B2B7CA] truncate">{item.artist}</div>

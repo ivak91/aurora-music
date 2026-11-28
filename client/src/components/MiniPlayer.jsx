@@ -16,7 +16,8 @@ import {
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
-import { formatTime, getHighResThumbnail } from '../utils/format';
+import { formatTime } from '../utils/format';
+import HdImage from './HdImage';
 
 export default function MiniPlayer() {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
@@ -53,11 +54,9 @@ export default function MiniPlayer() {
         className="lg:hidden fixed bottom-[78px] left-3 right-3 z-40 liquid-bar rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition-transform"
       >
         <div className="flex items-center gap-3">
-          <img
-            src={getHighResThumbnail(currentTrack.thumbnail)}
-            alt={currentTrack.title}
-            className="w-11 h-11 rounded-xl object-cover flex-shrink-0 border border-white/10"
-          />
+          <div className="w-11 h-11 rounded-xl overflow-hidden flex-shrink-0 border border-white/10 bg-black/40">
+            <HdImage src={currentTrack.thumbnail} videoId={currentTrack.videoId} alt={currentTrack.title} className="w-full h-full object-cover" />
+          </div>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold truncate text-white">{currentTrack.title}</div>
             <div className="text-xs text-[#9498AC] truncate">{currentTrack.artist}</div>
@@ -89,11 +88,14 @@ export default function MiniPlayer() {
           className="flex items-center gap-3 w-72 min-w-0 cursor-pointer group"
         >
           <div className="relative flex-shrink-0">
-            <img
-              src={getHighResThumbnail(currentTrack.thumbnail)}
-              alt={currentTrack.title}
-              className="w-12 h-12 rounded-xl object-cover border border-white/10 shadow-lg group-hover:scale-105 transition-transform duration-300"
-            />
+            <div className="w-12 h-12 rounded-xl overflow-hidden border border-white/10 shadow-lg bg-black/40">
+              <HdImage
+                src={currentTrack.thumbnail}
+                videoId={currentTrack.videoId}
+                alt={currentTrack.title}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
+            </div>
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold truncate text-white group-hover:text-[#C4B5FD] transition-colors">

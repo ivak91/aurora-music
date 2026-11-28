@@ -12,23 +12,78 @@ export function getGreeting() {
   return 'Chào buổi tối';
 }
 
+const GOOGLE_IMG_RE = /(lh3\.googleusercontent\.com|lh3\.ggpht\.com|yt3\.ggpht\.com|yt3\.googleusercontent\.com)/i;
+const YTIMG_VID_RE = /\/vi(?:_webp)?\/([a-zA-Z0-9_-]{11})\//;
+
+export function extractYouTubeVideoId(url, fallbackVideoId = null) {
+  if (fallbackVideoId && /^[a-zA-Z0-9_-]{11}$/.test(fallbackVideoId)) {
+    return fallbackVideoId;
+  }
+  if (typeof url === 'string') {
+    const match = url.match(YTIMG_VID_RE);
+    if (match) return match[1];
+  }
+  return null;
+}
+
 /**
- * Upgrade Google/YouTube Music & Audius artwork URLs to crisp 1000-1200px HD
- * so covers and full-screen backgrounds stay sharp instead of blurry.
+ * Returns an ordered list of HD artwork URLs from sharpest (1200px / 1280x720)
+ * down to safe fallbacks. Strips YouTube's ?sqp= parameter that forces 120x120 blurry crops.
  */
-export function getHighResThumbnail(url) {
-  if (!url || typeof url !== 'string') return '';
-  if ((url.includes('lh3.googleusercontent.com') || url.includes('yt3.ggpht.com')) && url.includes('=')) {
-    const base = url.split('=')[0];
-    return `${base}=w1200-h1200-l95-rj`;
+export function getHighResCandidates(url, videoId = null) {
+  const candidates = [];
+  const push = (u) => {
+    if (u && typeof u === 'string' && !candidates.includes(u)) {
+      candidates.push(u);
+    }
+  };
+
+  const cleanUrl = typeof url === 'string' ? url.trim() : '';
+  const vid = extractYouTubeVideoId(cleanUrl, videoId);
+
+  if (cleanUrl && GOOGLE_IMG_RE.test(cleanUrl)) {
+    const noQuery = cleanUrl.split('?')[0];
+    const base = noQuery.replace(/=[a-zA-Z0-9_-]+$/, '');
+    push(`${base}=w1200-h1200-l90-rj`);
+    push(`${base}=s1000`);
+    push(`${base}=w600-h600-l90-rj`);
+    if (vid) {
+      push(`https://i.ytimg.com/vi/${vid}/maxresdefault.jpg`);
+      push(`https://i.ytimg.com/vi/${vid}/hq720.jpg`);
+    }
+    push(cleanUrl);
+    return candidates;
   }
-  if (url.includes('150x150.jpg') || url.includes('480x480.jpg')) {
-    return url.replace(/(150x150|480x480)\.jpg/i, '1000x1000.jpg');
+
+  if (vid && (!cleanUrl || cleanUrl.includes('ytimg.com'))) {
+    push(`https://i.ytimg.com/vi/${vid}/maxresdefault.jpg`);
+    push(`https://i.ytimg.com/vi/${vid}/hq720.jpg`);
+    push(`https://i.ytimg.com/vi/${vid}/sddefault.jpg`);
+    push(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`);
+    push(cleanUrl);
+    return candidates;
   }
-  if (url.includes('i.ytimg.com/vi/') && /\/(default|mqdefault)\.jpg/.test(url)) {
-    return url.replace(/\/(default|mqdefault)\.jpg/, '/hqdefault.jpg');
+
+  if (cleanUrl && /(150x150|480x480)\.jpg/i.test(cleanUrl)) {
+    push(cleanUrl.replace(/(150x150|480x480)\.jpg/i, '1000x1000.jpg'));
   }
-  return url;
+
+  push(cleanUrl);
+  if (vid) {
+    push(`https://i.ytimg.com/vi/${vid}/maxresdefault.jpg`);
+    push(`https://i.ytimg.com/vi/${vid}/hq720.jpg`);
+    push(`https://i.ytimg.com/vi/${vid}/sddefault.jpg`);
+  }
+
+  return candidates;
+}
+
+export function getHighResThumbnail(url, videoId = null) {
+  return getHighResCandidates(url, videoId)[0] || '';
+}
+
+export function isLetterboxedYtThumb(url) {
+  return typeof url === 'string' && /i\.ytimg\.com\/vi\/[^/]+\/(sddefault|hqdefault)\.jpg$/i.test(url);
 }
 
 export function parseLrc(lrcText) {
