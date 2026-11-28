@@ -9,6 +9,9 @@ import MiniPlayer from './components/MiniPlayer';
 import FullScreenPlayer from './components/FullScreenPlayer';
 import AfkMinimalPlayer from './components/AfkMinimalPlayer';
 import PlaylistModal from './components/PlaylistModal';
+import ToastHost from './components/ToastHost';
+import ErrorBoundary from './components/ErrorBoundary';
+import { useProgressStore } from './stores/useProgressStore';
 import HomePage from './pages/HomePage';
 import SearchPage from './pages/SearchPage';
 import ArtistsPage from './pages/ArtistsPage';
@@ -56,12 +59,60 @@ export default function App() {
     return () => window.removeEventListener('aurora-perf-change', onPerfChange);
   }, []);
 
-  // Global Alt + M shortcut to toggle AFK Minimal Mode anytime
+  // Handle shared track links: https://.../?v=VIDEO_ID
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sharedVid = params.get('v');
+    if (sharedVid && /^[a-zA-Z0-9_-]{11}$/.test(sharedVid)) {
+      musicProvider.getTrackByVideoId(sharedVid).then((track) => {
+        if (track) {
+          usePlayerStore.getState().playTrack(track, [track], true);
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+      });
+    }
+  }, []);
+
+  // Desktop Keyboard Shortcuts (Space, Arrows, M, L, F, Alt + M)
   useEffect(() => {
     const onKeyDown = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable;
+
       if (e.altKey && (e.key === 'm' || e.key === 'M')) {
         e.preventDefault();
         toggleAfkMode();
+        return;
+      }
+      if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const store = usePlayerStore.getState();
+      if (!store.currentTrack) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        store.togglePlay();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        store.seekTo((useProgressStore.getState().currentTime || 0) + 5);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        store.seekTo((useProgressStore.getState().currentTime || 0) - 5);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        store.setVolume((store.volume || 0) + 5);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        store.setVolume((store.volume || 0) - 5);
+      } else if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        store.toggleMute();
+      } else if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        if (!store.afkMode) store.setFullScreen(true, 'lyrics');
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        if (!store.afkMode) store.setFullScreen(!store.isFullScreen, 'cover');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -109,9 +160,10 @@ export default function App() {
       : '';
 
   return (
-    <>
+    <ErrorBoundary>
       {/* Audio Engine stays mounted forever so switching AFK Mode NEVER interrupts music */}
       <PlayerEngine />
+      <ToastHost />
 
       {afkMode ? (
         <AfkMinimalPlayer />
@@ -187,7 +239,7 @@ export default function App() {
 
             <div className="pt-3 border-t border-white/[0.06] px-2">
               <div className="text-[11px] text-[#6E7285] flex items-center justify-between">
-                <span>Aurora v4.2.3</span>
+                <span>Aurora v4.4</span>
                 <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   24/7
@@ -259,6 +311,6 @@ export default function App() {
           )}
         </div>
       )}
-    </>
+    </ErrorBoundary>
   );
 }

@@ -10,10 +10,15 @@ import {
   Zap,
   Database,
   Leaf,
+  Download,
+  Upload,
+  Keyboard,
+  Radio,
 } from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
+import { showToast } from '../stores/useToastStore';
 
 const PERF_OPTIONS = [
   {
@@ -49,10 +54,41 @@ export default function SettingsPage() {
   const [cacheStats, setCacheStats] = useState(() => musicProvider.getCacheStats());
   const [cacheNotice, setCacheNotice] = useState('');
   const clearAllData = useLibraryStore((s) => s.clearAllData);
+  const exportBackup = useLibraryStore((s) => s.exportBackup);
+  const importBackup = useLibraryStore((s) => s.importBackup);
 
   const isWindowsDesktop = Boolean(window.auroraDesktop);
   const setAfkMode = usePlayerStore((s) => s.setAfkMode);
-  const appVersion = window.auroraDesktop?.appVersion || '4.2.3';
+  const autoplay = usePlayerStore((s) => s.autoplay);
+  const toggleAutoplay = usePlayerStore((s) => s.toggleAutoplay);
+  const appVersion = window.auroraDesktop?.appVersion || '4.3.0';
+  const fileInputRef = React.useRef(null);
+
+  const handleExportJson = () => {
+    const data = exportBackup();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `aurora-music-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Đã xuất file sao lưu Thư viện (.json)', 'success');
+  };
+
+  const handleImportJson = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      await importBackup(parsed);
+    } catch {
+      showToast('File sao lưu không đúng định dạng JSON.', 'error');
+    } finally {
+      e.target.value = '';
+    }
+  };
 
   useEffect(() => {
     if (!window.auroraDesktop?.onUpdateStatus) return;
@@ -254,6 +290,85 @@ export default function SettingsPage() {
           </div>
         )}
       </form>
+
+      {/* Backup & Restore Library JSON + Autoplay */}
+      <div className="p-6 rounded-3xl liquid-glass space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 font-semibold text-white">
+            <div className="w-8 h-8 rounded-xl bg-violet-500/15 border border-violet-400/25 flex items-center justify-center">
+              <Radio className="w-4 h-4 text-[#C4B5FD]" />
+            </div>
+            <div>
+              <div>Tự động phát tiếp vô tận (Autoplay Radio)</div>
+              <div className="text-[11px] font-normal text-[#8E93A8]">
+                Tự nối tiếp bài cùng gu khi nghe hết Playlist hoặc Album.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={toggleAutoplay}
+            className={`px-4 py-2 rounded-full text-xs font-semibold border transition-all ${
+              autoplay
+                ? 'bg-emerald-500/20 border-emerald-400/35 text-emerald-300'
+                : 'liquid-btn-ghost text-[#9CA1B4]'
+            }`}
+          >
+            {autoplay ? 'Đang bật' : 'Đang tắt'}
+          </button>
+        </div>
+
+        <div className="pt-4 border-t border-white/[0.08] space-y-3">
+          <div className="text-sm font-semibold text-white">Sao lưu & Đồng bộ Thư viện giữa các thiết bị</div>
+          <p className="text-xs text-[#9498AC] leading-relaxed">
+            Xuất toàn bộ Playlist, Yêu thích, Nghệ sĩ theo dõi và Album đã lưu thành file <code>.json</code> để chuyển nhanh sang bản Windows (.exe), iOS (.ipa) hoặc Android (.apk).
+          </p>
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="px-4 py-2.5 rounded-2xl liquid-btn-primary text-xs font-semibold inline-flex items-center gap-2"
+            >
+              <Download className="w-4 h-4" /> Xuất sao lưu (.json)
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="px-4 py-2.5 rounded-2xl liquid-btn-ghost text-xs font-semibold inline-flex items-center gap-2"
+            >
+              <Upload className="w-4 h-4" /> Khôi phục từ file (.json)
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleImportJson}
+              className="hidden"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Desktop Keyboard Shortcuts Reference */}
+      <div className="p-6 rounded-3xl liquid-glass space-y-3">
+        <div className="flex items-center gap-2.5 font-semibold text-white text-sm">
+          <div className="w-8 h-8 rounded-xl bg-blue-500/15 border border-blue-400/25 flex items-center justify-center">
+            <Keyboard className="w-4 h-4 text-[#93C5FD]" />
+          </div>
+          Phím tắt điều khiển nhanh (Web & Windows)
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs text-[#A2A7BC] pt-1">
+          <div><kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white">Space</kbd> Phát / Dừng</div>
+          <div><kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white">← / →</kbd> Tua ±5 giây</div>
+          <div><kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white">↑ / ↓</kbd> Âm lượng ±5%</div>
+          <div><kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white">M</kbd> Tắt / Bật tiếng</div>
+          <div><kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white">L</kbd> Mở Lời bài hát</div>
+          <div><kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white">F</kbd> Toàn màn hình</div>
+          <div className="col-span-2 sm:col-span-3">
+            <kbd className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">Alt + M</kbd> Bật / Tắt Chế độ Treo máy (AFK)
+          </div>
+        </div>
+      </div>
 
       <div className="p-6 rounded-3xl liquid-glass space-y-3 text-xs text-[#9498AC]">
         <div className="flex items-center gap-2.5 font-semibold text-white text-sm">

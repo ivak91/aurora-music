@@ -18,6 +18,9 @@ import {
   Moon,
   UserRound,
   Leaf,
+  Share2,
+  Gauge,
+  Radio,
 } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
@@ -25,6 +28,7 @@ import { useLibraryStore } from '../stores/useLibraryStore';
 import { musicProvider } from '../providers/musicProvider';
 import { formatTime, getHighResThumbnail, isLetterboxedYtThumb, parseLrc } from '../utils/format';
 import HdImage from './HdImage';
+import { showToast } from '../stores/useToastStore';
 
 const SPECTRUM_BARS = [
   { h: 14, dur: '0.92s', delay: '0.00s' },
@@ -67,12 +71,19 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const shuffle = usePlayerStore((s) => s.shuffle);
   const repeat = usePlayerStore((s) => s.repeat);
+  const autoplay = usePlayerStore((s) => s.autoplay);
+  const playbackRate = usePlayerStore((s) => s.playbackRate);
+  const lyricsOffset = usePlayerStore((s) => s.lyricsOffset);
   const playerError = usePlayerStore((s) => s.playerError);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const nextTrack = usePlayerStore((s) => s.nextTrack);
   const prevTrack = usePlayerStore((s) => s.prevTrack);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const cycleRepeat = usePlayerStore((s) => s.cycleRepeat);
+  const toggleAutoplay = usePlayerStore((s) => s.toggleAutoplay);
+  const cyclePlaybackRate = usePlayerStore((s) => s.cyclePlaybackRate);
+  const adjustLyricsOffset = usePlayerStore((s) => s.adjustLyricsOffset);
+  const resetLyricsOffset = usePlayerStore((s) => s.resetLyricsOffset);
   const seekTo = usePlayerStore((s) => s.seekTo);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
@@ -89,6 +100,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   );
   const [artSrc, setArtSrc] = useState('');
   const activeLineRef = useRef(null);
+  const lyricsContainerRef = useRef(null);
 
   useEffect(() => {
     if (!currentTrack?.thumbnail && !currentTrack?.videoId) {
@@ -130,19 +142,36 @@ export default function FullScreenPlayer({ onOpenArtist }) {
 
   const activeLineIndex = useMemo(() => {
     if (!parsedLyrics.length) return -1;
+    const adjustedTime = currentTime + lyricsOffset;
     let idx = -1;
     for (let i = 0; i < parsedLyrics.length; i++) {
-      if (currentTime >= parsedLyrics[i].time) idx = i;
+      if (adjustedTime >= parsedLyrics[i].time) idx = i;
       else break;
     }
     return idx;
-  }, [parsedLyrics, currentTime]);
+  }, [parsedLyrics, currentTime, lyricsOffset]);
 
   useEffect(() => {
-    if (fullScreenTab === 'lyrics' && activeLineRef.current) {
-      activeLineRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (fullScreenTab === 'lyrics' && activeLineRef.current && lyricsContainerRef.current) {
+      const container = lyricsContainerRef.current;
+      const el = activeLineRef.current;
+      const targetTop = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
+      container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
     }
   }, [activeLineIndex, fullScreenTab]);
+
+  const handleShareTrack = async () => {
+    if (!currentTrack) return;
+    const shareUrl = currentTrack.videoId
+      ? `${window.location.origin}/?v=${encodeURIComponent(currentTrack.videoId)}`
+      : window.location.href;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast('Đã sao chép liên kết bài hát!', 'success');
+    } catch {
+      showToast(shareUrl, 'info');
+    }
+  };
 
   if (!isFullScreen || !currentTrack) return null;
 
@@ -201,7 +230,6 @@ export default function FullScreenPlayer({ onOpenArtist }) {
             cropLetterbox={false}
             alt=""
             aria-hidden="true"
-            onResolvedUrl={setArtSrc}
             className={`absolute inset-0 w-full h-full object-cover object-center brightness-[0.48] contrast-[1.08] saturate-[1.18] pointer-events-none transition-all duration-700 ${
               isLetterboxedYtThumb(artSrc) ? 'scale-[1.18]' : 'scale-[1.02]'
             }`}
@@ -279,6 +307,13 @@ export default function FullScreenPlayer({ onOpenArtist }) {
           >
             <BackdropIcon className="w-3.5 h-3.5 text-[#C4B5FD]" />
             <span className="hidden sm:inline">{activeBackdropInfo.label}</span>
+          </button>
+          <button
+            onClick={handleShareTrack}
+            className="p-2.5 rounded-full liquid-btn-ghost"
+            title="Sao chép liên kết chia sẻ bài hát"
+          >
+            <Share2 className="w-4 h-4 text-white" />
           </button>
           <button
             onClick={() => toggleFavorite(currentTrack)}
@@ -496,7 +531,10 @@ export default function FullScreenPlayer({ onOpenArtist }) {
         )}
 
         {fullScreenTab === 'lyrics' && (
-          <div className="w-full max-w-2xl h-full overflow-y-auto no-scrollbar py-8 space-y-5 text-center">
+          <div
+            ref={lyricsContainerRef}
+            className="relative w-full max-w-2xl h-full overflow-y-auto no-scrollbar py-8 space-y-5 text-center"
+          >
             {lyricsLoading && (
               <div className="space-y-3 py-12">
                 <div className="h-5 w-48 mx-auto rounded-full bg-white/[0.08] animate-pulse" />
@@ -508,8 +546,33 @@ export default function FullScreenPlayer({ onOpenArtist }) {
 
             {!lyricsLoading && parsedLyrics.length > 0 && (
               <>
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full liquid-glass text-[11px] uppercase tracking-wider text-[#C4B5FD]">
-                  <span>Lời đồng bộ • {lyricsData?.source} (Chạm dòng để tua)</span>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full liquid-glass text-[11px] uppercase tracking-wider text-[#C4B5FD]">
+                    <span>Lời đồng bộ • {lyricsData?.source}</span>
+                  </div>
+                  <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full liquid-glass text-[11px] text-[#D2D6E6]">
+                    <button
+                      onClick={() => adjustLyricsOffset(-0.5)}
+                      className="px-1.5 py-0.5 rounded-full hover:bg-white/15 font-semibold"
+                      title="Lùi lời 0.5 giây"
+                    >
+                      -0.5s
+                    </button>
+                    <button
+                      onClick={resetLyricsOffset}
+                      className="px-1.5 py-0.5 rounded-full text-[#C4B5FD] font-mono"
+                      title="Đặt lại độ lệch lời về 0"
+                    >
+                      {lyricsOffset > 0 ? `+${lyricsOffset.toFixed(1)}s` : `${lyricsOffset.toFixed(1)}s`}
+                    </button>
+                    <button
+                      onClick={() => adjustLyricsOffset(0.5)}
+                      className="px-1.5 py-0.5 rounded-full hover:bg-white/15 font-semibold"
+                      title="Đẩy lời sớm 0.5 giây"
+                    >
+                      +0.5s
+                    </button>
+                  </div>
                 </div>
                 <div className="space-y-4 py-4">
                   {parsedLyrics.map((line, i) => {
@@ -619,7 +682,34 @@ export default function FullScreenPlayer({ onOpenArtist }) {
             <span className="w-10">{formatTime(duration)}</span>
           </div>
 
-          <div className="mt-4 flex items-center justify-between px-1 sm:px-4">
+          <div className="mt-3 flex items-center justify-between px-1 text-[11px]">
+            <button
+              onClick={cyclePlaybackRate}
+              className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition-colors ${
+                playbackRate !== 1
+                  ? 'bg-violet-500/25 text-[#C4B5FD] border border-violet-400/35'
+                  : 'text-[#9CA1B4] hover:text-white hover:bg-white/[0.08]'
+              }`}
+              title="Đổi tốc độ phát (0.75x - 2x)"
+            >
+              <Gauge className="w-3.5 h-3.5" />
+              <span className="font-semibold">{playbackRate}x</span>
+            </button>
+            <button
+              onClick={toggleAutoplay}
+              className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition-colors ${
+                autoplay
+                  ? 'bg-emerald-500/18 text-emerald-300 border border-emerald-400/30'
+                  : 'text-[#9CA1B4] hover:text-white hover:bg-white/[0.08]'
+              }`}
+              title="Tự động phát tiếp bài liên quan khi hết hàng đợi"
+            >
+              <Radio className="w-3.5 h-3.5" />
+              <span>Autoplay {autoplay ? 'Bật' : 'Tắt'}</span>
+            </button>
+          </div>
+
+          <div className="mt-3 flex items-center justify-between px-1 sm:px-4">
             <button
               onClick={toggleShuffle}
               className={`p-2 rounded-xl transition-colors ${
@@ -637,7 +727,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
             >
               {isPlaying ? <Pause className="w-7 h-7 fill-current" /> : <Play className="w-7 h-7 fill-current ml-1" />}
             </button>
-            <button onClick={nextTrack} className="p-2 text-white hover:scale-105 active:scale-95 transition-transform">
+            <button onClick={() => nextTrack(false)} className="p-2 text-white hover:scale-105 active:scale-95 transition-transform">
               <SkipForward className="w-7 h-7 fill-current" />
             </button>
             <button

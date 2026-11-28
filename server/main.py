@@ -36,7 +36,7 @@ limiter = Limiter(key_func=get_remote_address, default_limits=[RATE_LIMIT])
 app = FastAPI(
     title="Aurora Music API v4",
     description="24/7 MusicProvider powered by ytmusicapi, Redis Hybrid Cache, and LRCLIB",
-    version="4.2.2",
+    version="4.4.0",
 )
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
@@ -61,9 +61,9 @@ async def add_cache_control_headers(request: Request, call_next):
         path = request.url.path
         if path in ("/api/home", "/api/vietnam/discovery"):
             response.headers["Cache-Control"] = "public, max-age=600, stale-while-revalidate=1800"
-        elif path == "/api/artists/explore":
+        elif path in ("/api/artists/explore", "/api/recommendations/mood-mix"):
             response.headers["Cache-Control"] = "public, max-age=1800, stale-while-revalidate=3600"
-        elif path.startswith(("/api/artist/", "/api/album/", "/api/playlist/")):
+        elif path.startswith(("/api/artist/", "/api/album/", "/api/playlist/", "/api/track/")):
             response.headers["Cache-Control"] = "public, max-age=900, stale-while-revalidate=1800"
         elif path == "/api/lyrics":
             response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
@@ -120,6 +120,7 @@ vn_cache = HybridCache("vn", maxsize=8, ttl=1800)             # 30 min
 search_cache = HybridCache("search", maxsize=160, ttl=600)    # 10 min
 detail_cache = HybridCache("detail", maxsize=140, ttl=3600)   # 1 hour
 lyrics_cache = HybridCache("lyrics", maxsize=300, ttl=86400)  # 24 hours
+mix_cache = HybridCache("mix", maxsize=40, ttl=900)           # 15 min
 
 
 GOOGLE_IMG_HOSTS = (
@@ -202,11 +203,19 @@ def safe_search(query: str, filter_type: str = "songs", limit: int = 12) -> List
         return []
 
 
+def safe_future(fut, default=None, timeout: float = 8.0):
+    try:
+        res = fut.result(timeout=timeout)
+        return res if res is not None else ([] if default is None else default)
+    except Exception:
+        return [] if default is None else default
+
+
 @app.get("/api/health")
 def health_check():
     return {
         "status": "ok",
-        "version": "4.2.2",
+        "version": "4.4.0",
         "provider": "ytmusicapi",
         "ytmusicapiVersion": getattr(ytmusicapi, "__version__", "unknown"),
         "cache": home_cache.backend_name,
@@ -277,7 +286,7 @@ def get_vietnam_discovery(request: Request):
         except Exception:
             return []
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         f_charts = pool.submit(fetch_charts_vn)
         f_remix_1 = pool.submit(safe_search, "Nhạc trẻ Remix TikTok Việt Nam", "videos", 10)
         f_remix_2 = pool.submit(safe_search, "Vinahouse Nonstop Việt Nam DJ Remix", "videos", 8)
@@ -290,16 +299,16 @@ def get_vietnam_discovery(request: Request):
         f_pl_3 = pool.submit(safe_search, "Rap Việt Nhạc Chill Việt Nam", "playlists", 6)
         f_artists = [(name, pool.submit(safe_search, name, "artists", 2)) for name in featured_vn_names]
 
-        trending_raw = f_charts.result() or safe_search("Nhạc Việt thịnh hành", "songs", 15)
-        remix_raw = f_remix_1.result() + f_remix_2.result()
-        vpop_raw = f_vpop.result() + f_rap.result()
-        albums_raw = f_albums_1.result() + f_albums_2.result()
-        playlists_raw = f_pl_1.result() + f_pl_2.result() + f_pl_3.result()
+        trending_raw = safe_future(f_charts) or safe_search("Nhạc Việt thịnh hành", "songs", 15)
+        remix_raw = safe_future(f_remix_1) + safe_future(f_remix_2)
+        vpop_raw = safe_future(f_vpop) + safe_future(f_rap)
+        albums_raw = safe_future(f_albums_1) + safe_future(f_albums_2)
+        playlists_raw = safe_future(f_pl_1) + safe_future(f_pl_2) + safe_future(f_pl_3)
 
         vn_artists = []
         seen_artist_ids = set()
         for artist_name, fut in f_artists:
-            found = fut.result()
+            found = safe_future(fut)
             if found:
                 entry = found[0]
                 aid = entry.get("browseId")
@@ -533,11 +542,11 @@ ARTIST_CATEGORY_LABELS = {
 def fetch_artist_list(names: List[str], tag: str) -> List[Dict[str, Any]]:
     results = []
     seen = set()
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         futures = [(name, pool.submit(safe_search, name, "artists", 2)) for name in names]
         for artist_name, fut in futures:
             try:
-                found = fut.result()
+                found = safe_future(fut)
             except Exception:
                 found = []
             if found:
@@ -590,11 +599,11 @@ def explore_artists(
         ]
         artists = []
         seen = set()
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        with ThreadPoolExecutor(max_workers=4) as pool:
             futures = [(n, c, pool.submit(safe_search, n, "artists", 2)) for n, c in mixed_pairs]
             for name, tag, fut in futures:
                 try:
-                    found = fut.result()
+                    found = safe_future(fut)
                 except Exception:
                     found = []
                 if found:
@@ -948,6 +957,156 @@ def fetch_ytm_lyrics_for_video(video_id: str) -> Optional[Dict[str, Any]]:
     except Exception:
         return None
     return None
+
+
+MOOD_QUERY_MAP = {
+    "auto": ("Tự động theo gu của bạn", ["Nhạc Việt thịnh hành hay nhất", "V-Pop Indie chill mới nhất"]),
+    "chill": ("Chill & Thư giãn", ["Nhạc chill thư giãn nhẹ nhàng Việt Nam", "Lofi acoustic chill Việt Nam"]),
+    "energy": ("Sôi động & Remix", ["Nhạc trẻ Remix TikTok Vinahouse sôi động", "EDM DJ Nonstop Việt Nam"]),
+    "sad": ("Buồn & Tâm trạng", ["Nhạc buồn tâm trạng Ballad Việt Nam", "Nhạc sâu lắng thất tình hay nhất"]),
+    "focus": ("Đêm khuya & Tập trung", ["Lofi chill tập trung học bài đêm khuya", "Nhạc không lời piano lofi chill"]),
+    "rap": ("Rap & Hip-Hop", ["Rap Việt hit mới nhất underground", "Melodic Rap Việt Nam MCK Obito Low G"]),
+}
+
+
+def fetch_watch_tracks(video_id: str, limit: int = 10) -> List[Dict[str, Any]]:
+    try:
+        watch = ytm.get_watch_playlist(videoId=video_id, limit=limit) or {}
+        raw = watch.get("tracks") or []
+        return [t for t in (normalize_track(x) for x in raw) if t]
+    except Exception:
+        return []
+
+
+@app.get("/api/recommendations/mood-mix")
+@limiter.limit(RATE_LIMIT)
+def get_mood_mix(
+    request: Request,
+    mood: str = Query("auto", pattern="^(auto|chill|energy|sad|focus|rap)$"),
+    seeds: str = Query("", description="Comma-separated YouTube videoIds from user history"),
+    artists: str = Query("", description="Comma-separated favorite/recent artist names"),
+):
+    """Tự động mix nhạc và đề xuất bài hát theo lịch sử nghe + tâm trạng người nghe."""
+    seed_ids = [s.strip() for s in seeds.split(",") if s.strip() and len(s.strip()) == 11][:3]
+    artist_names = [a.strip() for a in artists.split(",") if a.strip()][:2]
+
+    cache_key = f"{mood}:{','.join(seed_ids)}:{','.join(a.lower() for a in artist_names)}"
+    cached = mix_cache.get(cache_key)
+    if cached:
+        return cached
+
+    mood_label, mood_queries = MOOD_QUERY_MAP.get(mood, MOOD_QUERY_MAP["auto"])
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        seed_futures = [pool.submit(fetch_watch_tracks, vid, 10) for vid in seed_ids]
+
+        # Build mood-aligned queries (blend user's top artist with mood when available)
+        queries_to_run = []
+        if artist_names and mood != "focus":
+            mood_hint = {
+                "auto": "",
+                "chill": "chill acoustic",
+                "energy": "remix",
+                "sad": "ballad buồn",
+                "rap": "rap",
+            }.get(mood, "")
+            q_artist = f"{artist_names[0]} {mood_hint}".strip()
+            queries_to_run.append(q_artist)
+        queries_to_run.extend(mood_queries[:2])
+
+        search_futures = [pool.submit(safe_search, q, "songs", 10) for q in queries_to_run[:2]]
+
+        seed_lists = [safe_future(f) for f in seed_futures]
+        mood_lists = [
+            [t for t in (normalize_track(x) for x in safe_future(f)) if t]
+            for f in search_futures
+        ]
+
+    # Interleave seed radio tracks and mood tracks so the Auto-Mix feels smooth & varied
+    mixed = []
+    seen_ids = set(seed_ids)
+    all_buckets = [b for b in (seed_lists + mood_lists) if b]
+
+    max_len = max((len(b) for b in all_buckets), default=0)
+    for i in range(max_len):
+        for bucket in all_buckets:
+            if i < len(bucket):
+                track = bucket[i]
+                tid = track.get("id") or track.get("videoId")
+                if tid and tid not in seen_ids:
+                    seen_ids.add(tid)
+                    mixed.append(track)
+                    if len(mixed) >= 20:
+                        break
+        if len(mixed) >= 20:
+            break
+
+    subtitle = (
+        f"Pha trộn từ {len(seed_ids)} bài bạn vừa nghe • {mood_label}"
+        if seed_ids
+        else f"Gợi ý chọn lọc theo tâm trạng • {mood_label}"
+    )
+
+    result = {
+        "mood": mood,
+        "label": mood_label,
+        "subtitle": subtitle,
+        "tracks": mixed[:20],
+    }
+    mix_cache.set(cache_key, result)
+    return result
+
+
+@app.get("/api/track/{video_id}")
+@limiter.limit(RATE_LIMIT)
+def get_track_metadata(request: Request, video_id: str):
+    """Resolve metadata for a shared YouTube videoId (?v=...)."""
+    cache_key = f"track:{video_id}"
+    cached = detail_cache.get(cache_key)
+    if cached:
+        return cached
+
+    track = None
+    try:
+        watch = ytm.get_watch_playlist(videoId=video_id, limit=5)
+        tracks_raw = watch.get("tracks") or []
+        for item in tracks_raw:
+            if item.get("videoId") == video_id:
+                track = normalize_track(item)
+                break
+        if not track and tracks_raw:
+            track = normalize_track(tracks_raw[0])
+    except Exception:
+        track = None
+
+    if not track:
+        try:
+            song = ytm.get_song(video_id) or {}
+            vd = song.get("videoDetails") or {}
+            if vd.get("videoId"):
+                thumbs = (vd.get("thumbnail") or {}).get("thumbnails") or []
+                track = {
+                    "id": video_id,
+                    "videoId": video_id,
+                    "title": vd.get("title") or "Unknown Title",
+                    "artist": vd.get("author") or "Unknown Artist",
+                    "artistId": None,
+                    "album": "",
+                    "albumId": None,
+                    "duration": "",
+                    "durationSeconds": int(vd.get("lengthSeconds") or 0),
+                    "thumbnail": pick_thumbnail(thumbs, video_id=video_id),
+                    "isExplicit": False,
+                    "source": "youtube",
+                }
+        except Exception:
+            track = None
+
+    if not track:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bài hát.")
+
+    detail_cache.set(cache_key, track)
+    return track
 
 
 @app.get("/api/lyrics")

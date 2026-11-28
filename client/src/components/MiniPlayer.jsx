@@ -27,6 +27,8 @@ export default function MiniPlayer() {
   const isMuted = usePlayerStore((s) => s.isMuted);
   const shuffle = usePlayerStore((s) => s.shuffle);
   const repeat = usePlayerStore((s) => s.repeat);
+  const playbackRate = usePlayerStore((s) => s.playbackRate);
+  const cyclePlaybackRate = usePlayerStore((s) => s.cyclePlaybackRate);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const nextTrack = usePlayerStore((s) => s.nextTrack);
   const prevTrack = usePlayerStore((s) => s.prevTrack);
@@ -143,7 +145,7 @@ export default function MiniPlayer() {
             >
               {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
             </button>
-            <button onClick={nextTrack} className="p-1.5 text-[#C6C9D6] hover:text-white active:scale-90 transition-all">
+            <button onClick={() => nextTrack(false)} className="p-1.5 text-[#C6C9D6] hover:text-white active:scale-90 transition-all">
               <SkipForward className="w-5 h-5 fill-current" />
             </button>
             <button
@@ -175,6 +177,17 @@ export default function MiniPlayer() {
         </div>
 
         <div className="flex items-center gap-1.5 w-72 justify-end">
+          <button
+            onClick={cyclePlaybackRate}
+            className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+              playbackRate !== 1
+                ? 'bg-violet-500/25 text-[#C4B5FD]'
+                : 'text-[#8E93A8] hover:text-white hover:bg-white/[0.08]'
+            }`}
+            title="Tốc độ phát (0.75x - 2x)"
+          >
+            {playbackRate}x
+          </button>
           <button
             onClick={() => setAfkMode(true)}
             className="p-2 rounded-xl text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/15 transition-colors"

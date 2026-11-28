@@ -42,6 +42,10 @@ export default function AfkMinimalPlayer() {
   const isMuted = usePlayerStore((s) => s.isMuted);
   const shuffle = usePlayerStore((s) => s.shuffle);
   const repeat = usePlayerStore((s) => s.repeat);
+  const autoplay = usePlayerStore((s) => s.autoplay);
+  const playbackRate = usePlayerStore((s) => s.playbackRate);
+  const toggleAutoplay = usePlayerStore((s) => s.toggleAutoplay);
+  const cyclePlaybackRate = usePlayerStore((s) => s.cyclePlaybackRate);
   const playerError = usePlayerStore((s) => s.playerError);
   const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
   const sleepTimerEnd = usePlayerStore((s) => s.sleepTimerEnd);
@@ -274,6 +278,28 @@ export default function AfkMinimalPlayer() {
                 {repeat === 'one' && (
                   <span className="text-[9px] font-bold absolute top-0.5 right-0.5">1</span>
                 )}
+              </button>
+              <button
+                onClick={cyclePlaybackRate}
+                className={`px-2.5 py-2 rounded-lg border text-xs font-semibold ${
+                  playbackRate !== 1
+                    ? 'bg-[#1D182E] border-violet-500/50 text-violet-300'
+                    : 'bg-[#121216] border-[#23232B] text-[#A1A1AA] hover:text-white'
+                }`}
+                title="Tốc độ phát"
+              >
+                {playbackRate}x
+              </button>
+              <button
+                onClick={toggleAutoplay}
+                className={`px-2.5 py-2 rounded-lg border text-xs font-medium ${
+                  autoplay
+                    ? 'bg-[#0F1F18] border-emerald-500/40 text-emerald-300'
+                    : 'bg-[#121216] border-[#23232B] text-[#A1A1AA] hover:text-white'
+                }`}
+                title="Tự động phát tiếp Radio"
+              >
+                Radio {autoplay ? 'Bật' : 'Tắt'}
               </button>
             </div>
 
