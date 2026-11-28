@@ -477,6 +477,10 @@ export default function PlayerEngine() {
       try {
         if (active.videoId && isActiveDeckReady()) {
           const activeDeck = getActiveDeck();
+          const loadedVid = activeDeck.getVideoData?.()?.video_id;
+          // Tránh đọc nhầm thời gian/thời lượng của bài cũ trong lúc YouTube đang chuyển video mới
+          if (loadedVid && loadedVid !== active.videoId) return;
+
           const cur = activeDeck.getCurrentTime?.() || 0;
           const dur = activeDeck.getDuration?.() || active.durationSeconds || 0;
           const state = activeDeck.getPlayerState?.();
@@ -506,7 +510,7 @@ export default function PlayerEngine() {
           }
           lastProgressTimeRef.current = cur;
 
-          if (!document.hidden) {
+          if (!document.hidden && (state === 1 || (state === 2 && dur > 0))) {
             useProgressStore.getState().setProgress(cur, dur);
           }
 

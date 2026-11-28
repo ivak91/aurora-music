@@ -86,20 +86,35 @@ export function isLetterboxedYtThumb(url) {
   return typeof url === 'string' && /i\.ytimg\.com\/vi\/[^/]+\/(sddefault|hqdefault)\.jpg$/i.test(url);
 }
 
+export function normalizeSearchText(str = '') {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function parseLrc(lrcText) {
   if (!lrcText) return [];
   const lines = lrcText.split(/\r?\n/);
   const result = [];
   const timeRegex = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+  const enhancedInlineRegex = /<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>/g;
   const offsetRegex = /^\[offset:\s*([+-]?\d+)\s*\]$/i;
 
-  // Read standard LRC [offset:+/-ms] tag if present (positive shifts lyrics earlier)
+  // Read standard LRC [offset:+/-ms] tag safely (clamped to +/-15s to ignore corrupt tags)
   let offsetSec = 0;
   for (const rawLine of lines) {
     const m = rawLine.trim().match(offsetRegex);
     if (m) {
       const ms = parseInt(m[1], 10);
-      if (Number.isFinite(ms)) offsetSec = ms / 1000;
+      if (Number.isFinite(ms) && Math.abs(ms) <= 15000) {
+        offsetSec = ms / 1000;
+      }
       break;
     }
   }
@@ -115,7 +130,11 @@ export function parseLrc(lrcText) {
       const t = Math.max(0, min * 60 + sec + ms / 1000 - offsetSec);
       timestamps.push(t);
     }
-    const text = line.replace(timeRegex, '').trim();
+    const text = line
+      .replace(timeRegex, '')
+      .replace(enhancedInlineRegex, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (text && timestamps.length > 0) {
       for (const time of timestamps) {
         result.push({ time, text });
@@ -123,6 +142,68 @@ export function parseLrc(lrcText) {
     }
   }
   return result.sort((a, b) => a.time - b.time);
+}
+
+/**
+ * Validates whether parsed LRC timestamps actually fit the playing audio.
+ * Prevents broken / speed-up / short-cut / wrong-intro LRC files from scrolling fast out of sync.
+ */
+export function validateSyncedLyrics(
+  parsedLines,
+  { trackDuration = 0, lrcDuration = 0, tempoVariant = 'normal' } = {}
+) {
+  if (!Array.isArray(parsedLines) || parsedLines.length < 4) {
+    return { valid: false, reason: 'too_few_lines' };
+  }
+
+  const firstTime = parsedLines[0].time;
+  const lastTime = parsedLines[parsedLines.length - 1].time;
+  const span = lastTime - firstTime;
+
+  // 1. Detect abnormally dense/fast-scrolling broken LRC (e.g., 1s per line or machine-generated junk)
+  if (parsedLines.length >= 10) {
+    const avgGap = span / (parsedLines.length - 1);
+    if (avgGap < 1.15) {
+      return { valid: false, reason: 'too_fast_pacing' };
+    }
+    let tinyGaps = 0;
+    for (let i = 1; i < parsedLines.length; i++) {
+      if (parsedLines[i].time - parsedLines[i - 1].time < 0.9) tinyGaps += 1;
+    }
+    if (tinyGaps / (parsedLines.length - 1) > 0.55) {
+      return { valid: false, reason: 'compressed_timestamps' };
+    }
+  }
+
+  const realDur = Number(trackDuration) || 0;
+  const metaDur = Number(lrcDuration) || 0;
+
+  if (tempoVariant === 'normal' && realDur >= 40) {
+    // 2. Reject wrong-version / MV-intro-mismatched LRC when duration differs significantly
+    if (metaDur >= 40 && Math.abs(metaDur - realDur) > 16) {
+      return { valid: false, reason: 'duration_mismatch' };
+    }
+    // 3. Reject short-cut / TikTok / speed-up LRC that finishes before the first half of the song
+    if (realDur >= 60 && lastTime < realDur * 0.48) {
+      return { valid: false, reason: 'short_coverage' };
+    }
+    // 4. Reject LRC whose timestamps run far past the actual audio duration
+    if (lastTime > realDur + 20) {
+      return { valid: false, reason: 'overflow_duration' };
+    }
+    // 5. Reject if singing supposedly only starts after 60% of the song
+    if (firstTime > realDur * 0.6) {
+      return { valid: false, reason: 'invalid_start' };
+    }
+  }
+
+  return { valid: true, reason: 'ok' };
+}
+
+export function extractPlainLyricsFromLrc(lrcText) {
+  const parsed = parseLrc(lrcText);
+  if (!parsed.length) return '';
+  return parsed.map((l) => l.text).join('\n');
 }
 
 export function dedupeTracks(tracks) {

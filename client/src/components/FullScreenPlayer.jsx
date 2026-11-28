@@ -24,7 +24,7 @@ import { usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { musicProvider } from '../providers/musicProvider';
-import { formatTime, getHighResThumbnail, isLetterboxedYtThumb, parseLrc } from '../utils/format';
+import { extractPlainLyricsFromLrc, formatTime, getHighResThumbnail, isLetterboxedYtThumb, parseLrc, validateSyncedLyrics } from '../utils/format';
 import HdImage from './HdImage';
 
 const SPECTRUM_BARS = [
@@ -146,7 +146,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   useEffect(() => {
     if (!currentTrack?.id || !duration || duration < 15 || lyricsLoading) return;
     const prev = lyricsFetchedDurRef.current;
-    if (prev.trackId === currentTrack.id && (prev.dur < 15 || Math.abs(prev.dur - duration) > 8)) {
+    if (prev.trackId === currentTrack.id && (prev.dur < 15 || Math.abs(prev.dur - duration) > 5)) {
       const lrcDur = Number(lyricsData?.lrcDuration || 0);
       if (!lrcDur || Math.abs(lrcDur - duration) > 6) {
         loadLyrics(currentTrack, duration);
@@ -156,15 +156,30 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     }
   }, [currentTrack, duration, lyricsLoading, lyricsData?.lrcDuration, loadLyrics]);
 
-  const parsedLyrics = useMemo(() => parseLrc(lyricsData?.syncedLyrics), [lyricsData?.syncedLyrics]);
+  const rawParsedLyrics = useMemo(() => parseLrc(lyricsData?.syncedLyrics), [lyricsData?.syncedLyrics]);
+
+  // Kiểm chứng cuối cùng khi có thời lượng thực của YouTube -> chặn tuyệt đối lời trôi nhanh/sai bản nhạc
+  const syncCheck = useMemo(() => {
+    if (!rawParsedLyrics.length) return { valid: false, reason: 'none' };
+    return validateSyncedLyrics(rawParsedLyrics, {
+      trackDuration: duration || currentTrack?.durationSeconds || 0,
+      lrcDuration: lyricsData?.lrcDuration || 0,
+      tempoVariant: lyricsData?.tempoVariant || 'normal',
+    });
+  }, [rawParsedLyrics, duration, currentTrack?.durationSeconds, lyricsData?.lrcDuration, lyricsData?.tempoVariant]);
+
+  const parsedLyrics = syncCheck.valid ? rawParsedLyrics : [];
+  const fallbackPlainLyrics = useMemo(() => {
+    if (lyricsData?.plainLyrics) return lyricsData.plainLyrics;
+    if (lyricsData?.syncedLyrics) return extractPlainLyricsFromLrc(lyricsData.syncedLyrics);
+    return null;
+  }, [lyricsData?.plainLyrics, lyricsData?.syncedLyrics]);
 
   // Tự động tinh chỉnh độ khớp lời chuẩn cho cả nhạc chậm (Ballad/Slowed) lẫn nhạc nhanh
   const { autoLeadSec, tempoScale } = useMemo(() => {
     const rate = playbackRate || 1;
-    // Nhịp đọc 200ms + nội suy 60 FPS đã rất sát thực tế -> chỉ cần bù nhẹ 0.12s (YouTube) để không nhảy sớm ở nhạc chậm
     const lead = (currentTrack?.videoId ? 0.12 : 0.06) * rate;
 
-    // Tự co giãn tốc độ mốc thời gian nếu người dùng phát bản Slowed / Speed-up so với bản LRC gốc
     let scale = 1;
     const variant = lyricsData?.tempoVariant || 'normal';
     const lrcDur = Number(lyricsData?.lrcDuration || 0);
@@ -180,7 +195,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     return { autoLeadSec: lead, tempoScale: scale };
   }, [currentTrack?.videoId, playbackRate, lyricsData?.tempoVariant, lyricsData?.lrcDuration, duration]);
 
-  // Đồng hồ nội suy 60 FPS giữa các nhịp lấy mẫu -> lời chạy êm và khớp chính xác cả nhạc chậm lẫn nhạc nhanh
+  // Đồng hồ nội suy 60 FPS ổn định (không khởi động lại mỗi nhịp poll, không trôi khi buffering)
   useEffect(() => {
     if (!isFullScreen || !parsedLyrics.length) {
       setActiveLineIndex(-1);
@@ -195,7 +210,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
       const baseTime = prog.currentTime || 0;
       const elapsed =
         isPlaying && !isBuffering && prog.updatedAt > 0
-          ? Math.min(0.6, Math.max(0, (performance.now() - prog.updatedAt) / 1000)) * rate
+          ? Math.min(0.25, Math.max(0, (performance.now() - prog.updatedAt) / 1000)) * rate
           : 0;
       const syncedTime = (baseTime + elapsed) * tempoScale + autoLeadSec;
 
@@ -226,7 +241,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [isFullScreen, parsedLyrics, isPlaying, isBuffering, playbackRate, autoLeadSec, tempoScale, currentTime]);
+  }, [isFullScreen, parsedLyrics, isPlaying, isBuffering, playbackRate, autoLeadSec, tempoScale]);
 
   useEffect(() => {
     if (fullScreenTab === 'lyrics' && activeLineRef.current && lyricsContainerRef.current) {
@@ -544,9 +559,9 @@ export default function FullScreenPlayer({ onOpenArtist }) {
                       </p>
                     )}
                   </div>
-                ) : lyricsData?.plainLyrics ? (
+                ) : fallbackPlainLyrics ? (
                   <p className="text-sm text-white/75 line-clamp-3 leading-relaxed">
-                    {lyricsData.plainLyrics}
+                    {fallbackPlainLyrics}
                   </p>
                 ) : (
                   <p className="text-xs text-[#8E93A8] py-2">
@@ -639,13 +654,13 @@ export default function FullScreenPlayer({ onOpenArtist }) {
               </>
             )}
 
-            {!lyricsLoading && parsedLyrics.length === 0 && lyricsData?.plainLyrics && (
+            {!lyricsLoading && parsedLyrics.length === 0 && fallbackPlainLyrics && (
               <div className="space-y-4">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full liquid-glass text-[11px] uppercase tracking-wider text-[#93C5FD]">
-                  <span>Lời bài hát • {lyricsData?.source}</span>
+                  <span>{lyricsData?.syncDisabledReason || (rawParsedLyrics.length > 0 && !syncCheck.valid) ? 'Lời tĩnh (bản nhạc khác thời lượng gốc)' : 'Lời bài hát'} • {lyricsData?.source}</span>
                 </div>
                 <pre className="whitespace-pre-wrap font-sans text-base sm:text-lg text-white/90 leading-relaxed max-w-xl mx-auto">
-                  {lyricsData.plainLyrics}
+                  {fallbackPlainLyrics}
                 </pre>
               </div>
             )}
