@@ -9,10 +9,14 @@ import TrackRow from '../components/TrackRow';
 
 function SectionRow({ title, icon: Icon, children }) {
   return (
-    <section className="space-y-3">
-      <div className="flex items-center gap-2">
-        {Icon && <Icon className="w-5 h-5 text-[#A78BFA]" />}
-        <h2 className="text-lg sm:text-xl font-bold">{title}</h2>
+    <section className="space-y-3.5">
+      <div className="flex items-center gap-2.5">
+        {Icon && (
+          <div className="w-7 h-7 rounded-xl bg-violet-500/15 border border-violet-400/20 flex items-center justify-center">
+            <Icon className="w-4 h-4 text-[#C4B5FD]" />
+          </div>
+        )}
+        <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">{title}</h2>
       </div>
       <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-2">{children}</div>
     </section>
@@ -44,11 +48,18 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
 
   return (
     <div className="space-y-8 pb-10">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">{getGreeting()}</h1>
-        <p className="text-sm text-[#A1A1AA] mt-1">
-          Khám phá nhạc Việt Nam, Remix & DJ, Album và bảng xếp hạng mới nhất.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">{getGreeting()}</h1>
+          <p className="text-sm text-[#8E93A8] mt-1">
+            Khám phá nhạc Việt Nam, Remix & DJ, Album và bảng xếp hạng mới nhất.
+          </p>
+        </div>
+        {data?.mode === 'fallback' && (
+          <div className="text-xs px-3.5 py-1.5 rounded-full bg-amber-500/12 text-amber-300 border border-amber-400/20 backdrop-blur-md">
+            Chế độ dự phòng (Audius) — Kiểm tra Backend Python trong Settings
+          </div>
+        )}
       </div>
 
       {history.length > 0 && (
@@ -62,18 +73,20 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
       {loading ? (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="h-56 rounded-2xl shimmer" />
+            <div key={i} className="h-56 rounded-2xl liquid-glass animate-pulse" />
           ))}
         </div>
       ) : (
         <>
           {trending.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Flame className="w-5 h-5 text-[#A78BFA]" />
-                <h2 className="text-lg sm:text-xl font-bold">Trending Việt Nam</h2>
+            <section className="space-y-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-xl bg-violet-500/15 border border-violet-400/20 flex items-center justify-center">
+                  <Flame className="w-4 h-4 text-[#C4B5FD]" />
+                </div>
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">Trending Việt Nam</h2>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+              <div className="p-2 sm:p-3 rounded-3xl liquid-glass grid grid-cols-1 md:grid-cols-2 gap-1">
                 {trending.slice(0, 10).map((track, i) => (
                   <TrackRow
                     key={track.id}

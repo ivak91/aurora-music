@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Heart, ListMusic, Clock, Plus, Play, Trash2 } from 'lucide-react';
+import { ListMusic, Plus, Play, Trash2 } from 'lucide-react';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import TrackRow from '../components/TrackRow';
@@ -17,11 +17,11 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
 
   return (
     <div className="space-y-6 pb-10">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-extrabold">Thư viện cá nhân</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Thư viện cá nhân</h1>
         <button
           onClick={onCreatePlaylist}
-          className="px-4 py-2 rounded-xl btn-glow text-white font-semibold text-xs flex items-center gap-1.5"
+          className="px-4 py-2.5 rounded-2xl liquid-btn-primary font-semibold text-xs flex items-center gap-1.5"
         >
           <Plus className="w-4 h-4" /> Tạo Playlist
         </button>
@@ -38,8 +38,8 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
-              tab === t.id ? 'pill-active' : 'pill-inactive'
+            className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${
+              tab === t.id ? 'liquid-pill-active' : 'liquid-pill'
             }`}
           >
             {t.label}
@@ -50,7 +50,7 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
       {tab === 'playlists' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {playlists.length === 0 && (
-            <p className="text-sm text-[#A1A1AA] col-span-full py-8 text-center">
+            <p className="text-sm text-[#8E93A8] col-span-full py-10 text-center">
               Chưa có playlist cá nhân nào. Hãy nhấn "Tạo Playlist" để bắt đầu.
             </p>
           )}
@@ -58,23 +58,23 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
             <div
               key={pl.id}
               onClick={() => onOpenDetail('local-playlist', pl.id, pl)}
-              className="p-4 rounded-2xl glass-card cursor-pointer flex items-center gap-4"
+              className="p-4 rounded-3xl liquid-card cursor-pointer flex items-center gap-4"
             >
               <div
-                className={`w-16 h-16 rounded-xl bg-gradient-to-br ${pl.gradient} flex items-center justify-center flex-shrink-0 shadow-lg`}
+                className={`w-16 h-16 rounded-2xl bg-gradient-to-br ${pl.gradient} flex items-center justify-center flex-shrink-0 shadow-lg border border-white/15`}
               >
                 <ListMusic className="w-7 h-7 text-white" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="font-semibold truncate">{pl.title}</div>
-                <div className="text-xs text-[#A1A1AA]">{pl.tracks.length} bài hát</div>
+                <div className="font-semibold text-white truncate">{pl.title}</div>
+                <div className="text-xs text-[#8E93A8] mt-0.5">{pl.tracks.length} bài hát</div>
               </div>
               <button
                 onClick={(e) => {
                   e.stopPropagation();
                   deletePlaylist(pl.id);
                 }}
-                className="p-2 text-[#A1A1AA] hover:text-red-400 transition-colors"
+                className="p-2 rounded-xl text-[#8E93A8] hover:text-red-400 hover:bg-white/[0.06]"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -88,29 +88,33 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
           {favorites.length > 0 && (
             <button
               onClick={() => playList(favorites)}
-              className="px-4 py-2 rounded-full bg-white text-[#09090D] font-semibold text-xs inline-flex items-center gap-2 shadow-[0_0_16px_rgba(255,255,255,0.1)]"
+              className="px-4 py-2.5 rounded-full liquid-btn-primary font-semibold text-xs inline-flex items-center gap-2"
             >
               <Play className="w-4 h-4 fill-current" /> Phát tất cả bài yêu thích
             </button>
           )}
           {favorites.length === 0 ? (
-            <p className="text-sm text-[#A1A1AA] py-8 text-center">Chưa có bài hát yêu thích nào.</p>
+            <p className="text-sm text-[#8E93A8] py-10 text-center">Chưa có bài hát yêu thích nào.</p>
           ) : (
-            favorites.map((t, i) => (
-              <TrackRow key={t.id} track={t} index={i} list={favorites} onAddToPlaylist={onAddToPlaylist} />
-            ))
+            <div className="p-2 sm:p-3 rounded-3xl liquid-glass space-y-1">
+              {favorites.map((t, i) => (
+                <TrackRow key={t.id} track={t} index={i} list={favorites} onAddToPlaylist={onAddToPlaylist} />
+              ))}
+            </div>
           )}
         </div>
       )}
 
       {tab === 'history' && (
-        <div className="space-y-1">
+        <div>
           {history.length === 0 ? (
-            <p className="text-sm text-[#A1A1AA] py-8 text-center">Lịch sử nghe nhạc đang trống.</p>
+            <p className="text-sm text-[#8E93A8] py-10 text-center">Lịch sử nghe nhạc đang trống.</p>
           ) : (
-            history.map((t, i) => (
-              <TrackRow key={`${t.id}-${i}`} track={t} index={i} list={history} onAddToPlaylist={onAddToPlaylist} />
-            ))
+            <div className="p-2 sm:p-3 rounded-3xl liquid-glass space-y-1">
+              {history.map((t, i) => (
+                <TrackRow key={`${t.id}-${i}`} track={t} index={i} list={history} onAddToPlaylist={onAddToPlaylist} />
+              ))}
+            </div>
           )}
         </div>
       )}

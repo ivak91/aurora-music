@@ -24,6 +24,7 @@ export default function App() {
   const [detail, setDetail] = useState(null);
   const [playlistModal, setPlaylistModal] = useState({ open: false, track: null });
   const hydrate = useLibraryStore((s) => s.hydrate);
+  const currentTrack = usePlayerStore((s) => s.currentTrack);
 
   useEffect(() => {
     hydrate();
@@ -47,44 +48,74 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen aurora-gradient text-white flex">
+    <div className="min-h-screen aurora-canvas text-[#F4F5F8] flex selection:bg-violet-500/30 selection:text-white">
+      {/* Subtle low-luminance ambient orbs behind the dark glass */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        <div className="aurora-orb absolute -top-28 -left-24 w-[420px] h-[420px] rounded-full bg-violet-700/12 blur-[120px]" />
+        <div
+          className="aurora-orb absolute top-1/3 -right-32 w-[380px] h-[380px] rounded-full bg-blue-600/10 blur-[120px]"
+          style={{ animationDelay: '-6s' }}
+        />
+        {currentTrack?.thumbnail && (
+          <div
+            className="absolute inset-0 opacity-[0.07] blur-[100px] scale-110 transition-all duration-1000"
+            style={{
+              backgroundImage: `url(${currentTrack.thumbnail})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
+          />
+        )}
+      </div>
+
       <PlayerEngine />
 
-      {/* Desktop Sidebar — Liquid Glass */}
-      <aside className="hidden lg:flex flex-col w-60 fixed inset-y-0 left-0 z-30 glass-panel-heavy rounded-r-2xl">
-        <div className="p-5">
-          <div className="flex items-center gap-2.5 mb-8">
-            <div className="w-9 h-9 rounded-xl btn-glow flex items-center justify-center">
-              <Disc3 className="w-5 h-5 text-white" />
-            </div>
-            <span className="font-extrabold text-lg tracking-tight">Aurora Music</span>
+      {/* Desktop Floating Liquid Glass Sidebar */}
+      <aside className="hidden lg:flex flex-col w-60 fixed top-3 bottom-3 left-3 rounded-3xl liquid-bar p-4 z-30">
+        <div className="flex items-center gap-3 px-2 pt-1 pb-6">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 via-indigo-500 to-blue-500 flex items-center justify-center shadow-[0_6px_20px_rgba(99,102,241,0.35)] border border-white/25">
+            <Disc3 className="w-5 h-5 text-white" />
           </div>
+          <div>
+            <div className="font-extrabold text-base tracking-tight text-white leading-tight">Aurora Music</div>
+            <div className="text-[10px] font-medium text-[#8C90A4] tracking-wide">Liquid Glass</div>
+          </div>
+        </div>
 
-          <nav className="space-y-1">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = !detail && activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => switchTab(item.id)}
-                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
-                    active
-                      ? 'bg-[#A78BFA]/20 text-[#A78BFA] shadow-[0_0_16px_rgba(167,139,250,0.15)]'
-                      : 'text-[#A1A1AA] hover:text-white hover:bg-white/[0.06]'
-                  }`}
-                >
-                  <Icon className="w-5 h-5" />
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
+        <nav className="space-y-1.5 flex-1">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = !detail && activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => switchTab(item.id)}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-all duration-200 ${
+                  active
+                    ? 'liquid-pill-active'
+                    : 'text-[#969AB0] hover:text-white hover:bg-white/[0.05] border border-transparent'
+                }`}
+              >
+                <Icon className={`w-[18px] h-[18px] ${active ? 'text-[#C4B5FD]' : ''}`} />
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="mt-auto pt-4 border-t border-white/[0.06] px-2">
+          <div className="text-[11px] text-[#6E7285] flex items-center justify-between">
+            <span>Aurora v4.1</span>
+            <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              24/7
+            </span>
+          </div>
         </div>
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 lg:pl-60 pb-40 lg:pb-28 px-4 sm:px-8 pt-6 max-w-7xl mx-auto w-full">
+      <main className="relative z-10 flex-1 lg:pl-[268px] pb-44 lg:pb-32 px-4 sm:px-8 pt-6 max-w-7xl mx-auto w-full">
         {detail ? (
           <DetailView
             detail={detail}
@@ -113,8 +144,8 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation — Liquid Glass */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 h-16 z-40 glass-panel-heavy flex items-center justify-around px-2">
+      {/* Mobile Floating Liquid Glass Bottom Dock */}
+      <nav className="lg:hidden fixed bottom-2.5 left-3 right-3 h-[60px] z-40 liquid-bar rounded-2xl flex items-center justify-around px-2">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = !detail && activeTab === item.id;
@@ -122,8 +153,8 @@ export default function App() {
             <button
               key={item.id}
               onClick={() => switchTab(item.id)}
-              className={`flex flex-col items-center gap-1 px-3 py-1 transition-colors ${
-                active ? 'text-[#A78BFA]' : 'text-[#A1A1AA]'
+              className={`flex flex-col items-center justify-center gap-0.5 px-3.5 py-1.5 rounded-xl transition-all ${
+                active ? 'text-[#C4B5FD] bg-white/[0.08]' : 'text-[#8C90A4] hover:text-white'
               }`}
             >
               <Icon className="w-5 h-5" />

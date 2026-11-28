@@ -1,4 +1,7 @@
 import json
+import re
+import unicodedata
+from urllib.parse import quote
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -567,6 +570,207 @@ def get_playlist(request: Request, playlist_id: str):
         raise HTTPException(status_code=500, detail=f"Playlist error: {e}")
 
 
+
+NOISE_BRACKET_RE = re.compile(
+    r"[\(\[\{][^)\]\}]*(official|mv|m/v|video|audio|lyric|lyrics|visualizer|prod\.|feat\.|ft\.|remix|live|acoustic|speed\s*up|slowed|reverb|karaoke|beat|instrumental|ver\.|version|hd|4k|full|tik\s*tok|vinahouse|nonstop)[^)\]\}]*[\)\]\}]",
+    re.IGNORECASE,
+)
+TRAILING_NOISE_RE = re.compile(
+    r"\s*(?:\||//|•|–|—|-)\s*(official.*|mv.*|m/v.*|lyric.*|audio.*|visualizer.*|prod\..*|remix.*|tik\s*tok.*|vinahouse.*|live.*)$",
+    re.IGNORECASE,
+)
+FEAT_INLINE_RE = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s+.*$", re.IGNORECASE)
+ARTIST_NOISE_RE = re.compile(r"\s*(?:-\s*topic|official|vevo|music|channel)$", re.IGNORECASE)
+
+
+def strip_accents(text: str) -> str:
+    if not text:
+        return ""
+    text = text.replace("đ", "d").replace("Đ", "D")
+    nfkd = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower()
+
+
+def tokenize_clean(text: str) -> set:
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", strip_accents(text))
+    return {w for w in cleaned.split() if len(w) > 1}
+
+
+def clean_artist_name(artist: str) -> str:
+    if not artist:
+        return ""
+    a = ARTIST_NOISE_RE.sub("", artist.strip())
+    # Take primary artist before separators like ',', '&', ' x ', 'ft.'
+    a = re.split(r"\s*(?:,|&|\bx\b|feat\.?|ft\.?|/)\s*", a, maxsplit=1, flags=re.IGNORECASE)[0]
+    return re.sub(r"\s+", " ", a).strip()
+
+
+def clean_title_variants(raw_title: str, raw_artist: str) -> List[tuple]:
+    """Return ordered list of (title, artist) candidates from cleanest to raw."""
+    title = (raw_title or "").strip()
+    artist = clean_artist_name(raw_artist or "")
+
+    t = NOISE_BRACKET_RE.sub("", title)
+    t = TRAILING_NOISE_RE.sub("", t)
+    t = FEAT_INLINE_RE.sub("", t)
+    # Remove remaining empty brackets or quotes
+    t = re.sub(r"[\(\[\{]\s*[\)\]\}]", "", t)
+    t = re.sub(r"\s+", " ", t).strip(" -|•\"'")
+
+    variants = []
+    if t:
+        variants.append((t, artist))
+
+    # Handle YouTube video titles formatted as "Artist - Song Title" or "Song Title - Artist"
+    if " - " in t:
+        left, right = [p.strip() for p in t.split(" - ", 1)]
+        if left and right:
+            left_norm = strip_accents(left)
+            right_norm = strip_accents(right)
+            artist_norm = strip_accents(artist)
+            if artist_norm and artist_norm in left_norm:
+                variants.insert(0, (right, artist))
+            elif artist_norm and artist_norm in right_norm:
+                variants.insert(0, (left, artist))
+            else:
+                variants.append((right, left))
+                variants.append((left, right))
+
+    # Also remove any remaining parentheses content (e.g. "(with X)" or "(2025)")
+    t_no_paren = re.sub(r"[\(\[][^)\]]*[\)\]]", "", t).strip(" -|•")
+    if t_no_paren and t_no_paren != t:
+        variants.append((t_no_paren, artist))
+
+    if title and (title, raw_artist.strip()) not in variants:
+        variants.append((title, artist))
+
+    # Deduplicate preserving order
+    seen = set()
+    unique = []
+    for cand in variants:
+        key = (cand[0].lower(), cand[1].lower())
+        if cand[0] and key not in seen:
+            seen.add(key)
+            unique.append(cand)
+    return unique
+
+
+def score_lrclib_match(match: Dict[str, Any], target_title: str, target_artist: str, duration: Optional[int]) -> float:
+    m_title = match.get("trackName") or match.get("name") or ""
+    m_artist = match.get("artistName") or ""
+
+    t_tokens = tokenize_clean(target_title)
+    mt_tokens = tokenize_clean(m_title)
+    if not t_tokens or not mt_tokens:
+        return 0.0
+
+    title_overlap = len(t_tokens & mt_tokens) / max(len(t_tokens), len(mt_tokens))
+    # Require strong title similarity so unrelated songs are never shown
+    if title_overlap < 0.45 and strip_accents(target_title) not in strip_accents(m_title) and strip_accents(m_title) not in strip_accents(target_title):
+        return 0.0
+
+    score = title_overlap * 60.0
+
+    if target_artist:
+        a_tokens = tokenize_clean(target_artist)
+        ma_tokens = tokenize_clean(m_artist)
+        if a_tokens and ma_tokens:
+            artist_overlap = len(a_tokens & ma_tokens) / max(len(a_tokens), len(ma_tokens))
+            score += artist_overlap * 25.0
+        elif strip_accents(target_artist) in strip_accents(m_artist):
+            score += 20.0
+
+    if duration and duration > 0 and match.get("duration"):
+        diff = abs(float(match["duration"]) - float(duration))
+        if diff <= 5:
+            score += 12.0
+        elif diff <= 15:
+            score += 6.0
+        elif diff > 90:
+            score -= 10.0
+
+    if match.get("syncedLyrics"):
+        score += 10.0
+    elif match.get("plainLyrics"):
+        score += 3.0
+    else:
+        return 0.0
+
+    return score
+
+
+def format_ms_to_lrc(ms_val: Any) -> str:
+    try:
+        total_ms = max(0, int(ms_val))
+    except Exception:
+        return "[00:00.00]"
+    mins = total_ms // 60000
+    secs = (total_ms % 60000) // 1000
+    cs = (total_ms % 1000) // 10
+    return f"[{mins:02d}:{secs:02d}.{cs:02d}]"
+
+
+def fetch_ytm_lyrics_for_video(video_id: str) -> Optional[Dict[str, Any]]:
+    if not video_id:
+        return None
+    try:
+        watch = ytm.get_watch_playlist(videoId=video_id, limit=1)
+        browse_id = watch.get("lyrics")
+        if not browse_id:
+            return None
+
+        # Try timestamped lyrics first (supported in newer ytmusicapi)
+        try:
+            yt_timed = ytm.get_lyrics(browse_id, timestamps=True)
+        except TypeError:
+            yt_timed = ytm.get_lyrics(browse_id)
+
+        if not yt_timed or not yt_timed.get("lyrics"):
+            return None
+
+        raw_lyrics = yt_timed.get("lyrics")
+        source = yt_timed.get("source") or "YouTube Music"
+
+        if isinstance(raw_lyrics, list):
+            lrc_lines = []
+            plain_lines = []
+            for entry in raw_lyrics:
+                if isinstance(entry, dict):
+                    text = (entry.get("text") or "").strip()
+                    start_ms = entry.get("start_time")
+                else:
+                    text = str(getattr(entry, "text", "") or "").strip()
+                    start_ms = getattr(entry, "start_time", None)
+                if text:
+                    plain_lines.append(text)
+                    if start_ms is not None:
+                        lrc_lines.append(f"{format_ms_to_lrc(start_ms)} {text}")
+            if lrc_lines:
+                return {
+                    "found": True,
+                    "syncedLyrics": "\n".join(lrc_lines),
+                    "plainLyrics": "\n".join(plain_lines),
+                    "source": f"{source} (Synced)",
+                }
+            if plain_lines:
+                return {
+                    "found": True,
+                    "syncedLyrics": None,
+                    "plainLyrics": "\n".join(plain_lines),
+                    "source": source,
+                }
+        elif isinstance(raw_lyrics, str) and raw_lyrics.strip():
+            return {
+                "found": True,
+                "syncedLyrics": None,
+                "plainLyrics": raw_lyrics.strip(),
+                "source": source,
+            }
+    except Exception:
+        return None
+    return None
+
+
 @app.get("/api/lyrics")
 @limiter.limit(RATE_LIMIT)
 async def get_lyrics(
@@ -576,67 +780,120 @@ async def get_lyrics(
     video_id: Optional[str] = Query(None),
     duration: Optional[int] = Query(None),
 ):
-    cache_key = f"{video_id or ''}:{title.lower()}:{artist.lower()}"
+    cache_key = f"v2:{video_id or ''}:{title.lower().strip()}:{artist.lower().strip()}"
     cached = lyrics_cache.get(cache_key)
     if cached:
         return cached
 
+    variants = clean_title_variants(title, artist)
+    primary_title, primary_artist = variants[0] if variants else (title, artist)
+
+    # Stage 1 & 2: LRCLIB Exact + Multi-Variant Smart Search
     try:
-        params = {"track_name": title}
-        if artist:
-            params["artist_name"] = artist
-        if duration and duration > 0:
-            params["duration"] = duration
-
-        async with httpx.AsyncClient(timeout=6.0) as client:
-            resp = await client.get("https://lrclib.net/api/get", params=params)
-            if resp.status_code == 200:
-                data = resp.json()
-                if data.get("syncedLyrics") or data.get("plainLyrics"):
-                    result = {
-                        "found": True,
-                        "syncedLyrics": data.get("syncedLyrics"),
-                        "plainLyrics": data.get("plainLyrics"),
-                        "source": "LRCLIB",
-                    }
-                    lyrics_cache.set(cache_key, result)
-                    return result
-
-            search_resp = await client.get(
-                "https://lrclib.net/api/search",
-                params={"q": f"{title} {artist}".strip()},
-            )
-            if search_resp.status_code == 200:
-                matches = search_resp.json()
-                if matches:
-                    best = next((m for m in matches if m.get("syncedLyrics")), matches[0])
-                    if best.get("syncedLyrics") or best.get("plainLyrics"):
+        async with httpx.AsyncClient(
+            timeout=6.0,
+            headers={"User-Agent": "AuroraMusic/4.1 (https://github.com/ivak91/aurora-music)"},
+        ) as client:
+            # 1a. Exact /api/get with cleaned title & artist (with & without duration)
+            for cand_title, cand_artist in variants[:2]:
+                params = {"track_name": cand_title}
+                if cand_artist:
+                    params["artist_name"] = cand_artist
+                if duration and duration > 0:
+                    params["duration"] = duration
+                resp = await client.get("https://lrclib.net/api/get", params=params)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    if data.get("syncedLyrics") or data.get("plainLyrics"):
                         result = {
                             "found": True,
-                            "syncedLyrics": best.get("syncedLyrics"),
-                            "plainLyrics": best.get("plainLyrics"),
+                            "syncedLyrics": data.get("syncedLyrics"),
+                            "plainLyrics": data.get("plainLyrics"),
                             "source": "LRCLIB",
                         }
                         lyrics_cache.set(cache_key, result)
                         return result
+
+            # 1b. Smart /api/search across cleaned variants + scoring
+            best_match = None
+            best_score = 0.0
+            search_queries = []
+            for cand_title, cand_artist in variants[:3]:
+                if cand_artist:
+                    search_queries.append((f"{cand_title} {cand_artist}", cand_title, cand_artist))
+                search_queries.append((cand_title, cand_title, cand_artist))
+
+            seen_q = set()
+            for q_str, c_title, c_artist in search_queries:
+                q_norm = q_str.strip().lower()
+                if not q_norm or q_norm in seen_q:
+                    continue
+                seen_q.add(q_norm)
+                s_resp = await client.get("https://lrclib.net/api/search", params={"q": q_str})
+                if s_resp.status_code == 200:
+                    matches = s_resp.json() or []
+                    for m in matches[:12]:
+                        sc = score_lrclib_match(m, c_title, c_artist, duration)
+                        if sc > best_score:
+                            best_score = sc
+                            best_match = m
+                # Stop early if we already found a high-confidence synced match
+                if best_match and best_match.get("syncedLyrics") and best_score >= 70.0:
+                    break
+
+            if best_match and best_score >= 38.0:
+                result = {
+                    "found": True,
+                    "syncedLyrics": best_match.get("syncedLyrics"),
+                    "plainLyrics": best_match.get("plainLyrics"),
+                    "source": "LRCLIB",
+                }
+                lyrics_cache.set(cache_key, result)
+                return result
     except Exception:
         pass
 
+    # Stage 3: YouTube Music Native Lyrics (direct video_id first, then official audio song match)
     if video_id:
+        yt_res = fetch_ytm_lyrics_for_video(video_id)
+        if yt_res:
+            lyrics_cache.set(cache_key, yt_res)
+            return yt_res
+
+    # If the track was a Music Video / Remix without direct YTM lyrics, look up the official song audio
+    try:
+        alt_query = f"{primary_title} {primary_artist}".strip()
+        alt_songs = safe_search(alt_query, "songs", 3)
+        for song in alt_songs:
+            alt_vid = song.get("videoId")
+            if alt_vid and alt_vid != video_id:
+                s_title = song.get("title", "")
+                if tokenize_clean(primary_title) & tokenize_clean(s_title):
+                    yt_alt = fetch_ytm_lyrics_for_video(alt_vid)
+                    if yt_alt:
+                        lyrics_cache.set(cache_key, yt_alt)
+                        return yt_alt
+    except Exception:
+        pass
+
+    # Stage 4: Public lyrics.ovh fallback (plain lyrics)
+    if primary_artist and primary_title:
         try:
-            watch = ytm.get_watch_playlist(videoId=video_id, limit=1)
-            browse_id = watch.get("lyrics")
-            if browse_id:
-                yt_lyrics = ytm.get_lyrics(browse_id)
-                if yt_lyrics and yt_lyrics.get("lyrics"):
-                    result = {
-                        "found": True,
-                        "syncedLyrics": None,
-                        "plainLyrics": yt_lyrics.get("lyrics"),
-                        "source": yt_lyrics.get("source") or "YouTube Music",
-                    }
-                    lyrics_cache.set(cache_key, result)
-                    return result
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                ovh_url = f"https://api.lyrics.ovh/v1/{quote(primary_artist)}/{quote(primary_title)}"
+                ovh_resp = await client.get(ovh_url)
+                if ovh_resp.status_code == 200:
+                    ovh_data = ovh_resp.json()
+                    txt = (ovh_data.get("lyrics") or "").strip()
+                    if txt and len(txt) > 30:
+                        result = {
+                            "found": True,
+                            "syncedLyrics": None,
+                            "plainLyrics": txt,
+                            "source": "Lyrics.ovh",
+                        }
+                        lyrics_cache.set(cache_key, result)
+                        return result
         except Exception:
             pass
 

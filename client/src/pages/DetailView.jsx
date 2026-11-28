@@ -58,35 +58,44 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
 
   return (
     <div className="space-y-6 pb-10">
-      <button onClick={onBack} className="inline-flex items-center gap-2 text-sm text-[#A1A1AA] hover:text-white transition-colors">
+      <button
+        onClick={onBack}
+        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full liquid-btn-ghost text-xs font-medium"
+      >
         <ArrowLeft className="w-4 h-4" /> Quay lại
       </button>
 
       {loading ? (
-        <div className="h-48 rounded-2xl shimmer" />
+        <div className="h-48 rounded-3xl liquid-glass animate-pulse" />
       ) : !viewData ? (
-        <p className="text-sm text-[#A1A1AA]">Không thể tải dữ liệu chi tiết. Hãy kiểm tra kết nối Backend.</p>
+        <p className="text-sm text-[#8E93A8]">Không thể tải dữ liệu chi tiết. Hãy kiểm tra kết nối Backend.</p>
       ) : (
         <>
-          <div className="flex flex-col sm:flex-row items-center sm:items-end gap-5 p-5 rounded-3xl glass-panel-heavy">
+          <div className="flex flex-col sm:flex-row items-center sm:items-end gap-5 p-6 rounded-3xl liquid-glass">
             {viewData.thumbnail ? (
               <img
                 src={viewData.thumbnail}
                 alt={viewData.title || viewData.name}
-                className={`w-36 h-36 sm:w-44 sm:h-44 object-cover shadow-[0_16px_48px_rgba(0,0,0,0.5)] ${
+                className={`w-36 h-36 sm:w-44 sm:h-44 object-cover shadow-2xl border border-white/10 ${
                   detail.type === 'artist' ? 'rounded-full' : 'rounded-2xl'
                 }`}
               />
             ) : (
-              <div className={`w-36 h-36 rounded-2xl bg-gradient-to-br ${viewData.gradient || 'from-violet-600 to-blue-600'}`} />
+              <div
+                className={`w-36 h-36 rounded-2xl bg-gradient-to-br ${
+                  viewData.gradient || 'from-violet-600 to-blue-600'
+                } border border-white/15`}
+              />
             )}
 
             <div className="flex-1 text-center sm:text-left space-y-2">
-              <div className="text-xs uppercase tracking-wider text-[#A78BFA]">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#C4B5FD]">
                 {detail.type === 'artist' ? 'Nghệ sĩ' : detail.type === 'album' ? 'Album' : 'Playlist'}
               </div>
-              <h1 className="text-2xl sm:text-4xl font-extrabold">{viewData.title || viewData.name}</h1>
-              <p className="text-xs text-[#A1A1AA] line-clamp-2">
+              <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
+                {viewData.title || viewData.name}
+              </h1>
+              <p className="text-xs text-[#9498AC] line-clamp-2">
                 {viewData.artist || viewData.author || viewData.subscribers || viewData.description}
                 {viewData.year ? ` • ${viewData.year}` : ''}
               </p>
@@ -96,13 +105,13 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
                   <>
                     <button
                       onClick={() => playList(tracks, 0, false)}
-                      className="px-5 py-2.5 rounded-full btn-glow text-white font-semibold text-sm inline-flex items-center gap-2"
+                      className="px-5 py-2.5 rounded-full liquid-btn-primary font-semibold text-sm inline-flex items-center gap-2"
                     >
                       <Play className="w-4 h-4 fill-current" /> Phát tất cả
                     </button>
                     <button
                       onClick={() => playList(tracks, 0, true)}
-                      className="px-4 py-2.5 rounded-full btn-glass text-sm inline-flex items-center gap-2 text-white"
+                      className="px-4 py-2.5 rounded-full liquid-btn-ghost text-sm inline-flex items-center gap-2"
                     >
                       <Shuffle className="w-4 h-4" /> Trộn bài
                     </button>
@@ -113,8 +122,8 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
                     onClick={() =>
                       toggleFollowArtist({ id: viewData.id, name: viewData.name, thumbnail: viewData.thumbnail })
                     }
-                    className={`px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2 border transition-all ${
-                      isFollowed ? 'border-[#A78BFA] text-[#A78BFA]' : 'border-white/15 text-white hover:border-white/30'
+                    className={`px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2 ${
+                      isFollowed ? 'liquid-pill-active' : 'liquid-btn-ghost'
                     }`}
                   >
                     <Heart className={`w-4 h-4 ${isFollowed ? 'fill-current' : ''}`} />
@@ -131,8 +140,8 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
                         thumbnail: viewData.thumbnail,
                       })
                     }
-                    className={`px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2 border transition-all ${
-                      isSavedAlbum ? 'border-[#A78BFA] text-[#A78BFA]' : 'border-white/15 text-white hover:border-white/30'
+                    className={`px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2 ${
+                      isSavedAlbum ? 'liquid-pill-active' : 'liquid-btn-ghost'
                     }`}
                   >
                     <Heart className={`w-4 h-4 ${isSavedAlbum ? 'fill-current' : ''}`} />
@@ -143,7 +152,7 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
             </div>
           </div>
 
-          <div className="space-y-1">
+          <div className="p-2 sm:p-3 rounded-3xl liquid-glass space-y-1">
             {tracks.map((track, idx) => (
               <div key={`${track.id}-${idx}`} className="flex items-center gap-1">
                 <div className="flex-1 min-w-0">
@@ -153,19 +162,19 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
                   <div className="flex items-center gap-0.5">
                     <button
                       onClick={() => moveTrackInPlaylist(viewData.id, idx, -1)}
-                      className="p-1.5 text-[#A1A1AA] hover:text-white transition-colors"
+                      className="p-1.5 rounded-lg text-[#8E93A8] hover:text-white hover:bg-white/[0.08]"
                     >
                       <ArrowUp className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => moveTrackInPlaylist(viewData.id, idx, 1)}
-                      className="p-1.5 text-[#A1A1AA] hover:text-white transition-colors"
+                      className="p-1.5 rounded-lg text-[#8E93A8] hover:text-white hover:bg-white/[0.08]"
                     >
                       <ArrowDown className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => removeTrackFromPlaylist(viewData.id, track.id)}
-                      className="p-1.5 text-[#A1A1AA] hover:text-red-400 transition-colors"
+                      className="p-1.5 rounded-lg text-[#8E93A8] hover:text-red-400 hover:bg-white/[0.08]"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -177,7 +186,7 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
 
           {viewData.albums?.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-lg font-bold">Album</h2>
+              <h2 className="text-lg font-bold text-white">Album</h2>
               <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-2">
                 {viewData.albums.map((al) => (
                   <MediaCard key={al.id} item={al} onClick={() => onOpenDetail('album', al.id, al)} />
@@ -188,7 +197,7 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
 
           {viewData.relatedArtists?.length > 0 && (
             <section className="space-y-3">
-              <h2 className="text-lg font-bold">Nghệ sĩ tương tự</h2>
+              <h2 className="text-lg font-bold text-white">Nghệ sĩ tương tự</h2>
               <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-2">
                 {viewData.relatedArtists.map((ar) => (
                   <MediaCard key={ar.id} item={ar} isArtist onClick={() => onOpenDetail('artist', ar.id, ar)} />

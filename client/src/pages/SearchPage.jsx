@@ -14,6 +14,7 @@ const FILTERS = [
 ];
 
 const QUICK_TAGS = [
+  'RPT MCK',
   'Sơn Tùng M-TP',
   'HIEUTHUHAI',
   'Vinahouse Remix 2026',
@@ -21,7 +22,6 @@ const QUICK_TAGS = [
   'Rap Việt',
   'Đen Vâu',
   'SOOBIN',
-  'Bolero hay nhất',
 ];
 
 export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
@@ -60,20 +60,20 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
   return (
     <div className="space-y-6 pb-10">
       <div className="relative">
-        <SearchIcon className="w-5 h-5 text-[#A1A1AA] absolute left-4 top-1/2 -translate-y-1/2" />
+        <SearchIcon className="w-5 h-5 text-[#7E8296] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Tìm bài hát, nghệ sĩ, album, nhạc remix..."
-          className="w-full pl-12 pr-10 py-3.5 rounded-2xl glass-input text-sm"
+          className="w-full pl-12 pr-11 py-3.5 rounded-2xl liquid-input text-sm"
         />
         {query && (
           <button
             onClick={() => setQuery('')}
-            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#A1A1AA] hover:text-white transition-colors"
+            className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#8E93A8] hover:text-white hover:bg-white/[0.08]"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         )}
       </div>
@@ -83,8 +83,8 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
           <button
             key={f.id}
             onClick={() => setFilter(f.id)}
-            className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
-              filter === f.id ? 'pill-active' : 'pill-inactive'
+            className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${
+              filter === f.id ? 'liquid-pill-active' : 'liquid-pill'
             }`}
           >
             {f.label}
@@ -94,14 +94,14 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
 
       {!query.trim() && (
         <div className="space-y-6">
-          <div className="space-y-2.5">
-            <h3 className="text-sm font-semibold text-[#A1A1AA]">Khám phá nhanh</h3>
+          <div className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#8E93A8]">Khám phá nhanh</h3>
             <div className="flex flex-wrap gap-2">
               {QUICK_TAGS.map((tag) => (
                 <button
                   key={tag}
                   onClick={() => setQuery(tag)}
-                  className="px-3.5 py-2 rounded-xl glass-card text-xs text-white"
+                  className="px-3.5 py-2 rounded-2xl liquid-pill text-xs text-[#E4E6EE]"
                 >
                   {tag}
                 </button>
@@ -111,27 +111,29 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
 
           {searchHistory.length > 0 && (
             <div className="space-y-2">
-              <h3 className="text-sm font-semibold text-[#A1A1AA]">Tìm kiếm gần đây</h3>
-              {searchHistory.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between p-2.5 rounded-xl hover:bg-white/[0.04] transition-colors"
-                >
-                  <button
-                    onClick={() => setQuery(item.query)}
-                    className="flex items-center gap-3 text-sm text-white flex-1 text-left"
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#8E93A8]">Tìm kiếm gần đây</h3>
+              <div className="p-2 rounded-3xl liquid-glass space-y-0.5">
+                {searchHistory.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between p-2.5 rounded-2xl hover:bg-white/[0.05] transition-colors"
                   >
-                    <Clock className="w-4 h-4 text-[#A1A1AA]" />
-                    {item.query}
-                  </button>
-                  <button
-                    onClick={() => removeSearchHistory(item.id)}
-                    className="p-1 text-[#A1A1AA] hover:text-white transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                    <button
+                      onClick={() => setQuery(item.query)}
+                      className="flex items-center gap-3 text-sm text-[#E4E6EE] hover:text-white flex-1 text-left"
+                    >
+                      <Clock className="w-4 h-4 text-[#7E8296]" />
+                      {item.query}
+                    </button>
+                    <button
+                      onClick={() => removeSearchHistory(item.id)}
+                      className="p-1.5 rounded-xl text-[#7E8296] hover:text-white hover:bg-white/[0.08]"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -143,7 +145,7 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
             <button
               key={s}
               onClick={() => setQuery(s)}
-              className="px-3 py-1 rounded-full pill-inactive text-xs whitespace-nowrap"
+              className="px-3 py-1.5 rounded-full liquid-pill text-xs whitespace-nowrap"
             >
               {s}
             </button>
@@ -154,17 +156,17 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
       {loading && (
         <div className="space-y-2">
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="h-14 rounded-xl shimmer" />
+            <div key={i} className="h-14 rounded-2xl liquid-glass animate-pulse" />
           ))}
         </div>
       )}
 
       {!loading && query.trim() && results.length === 0 && (
-        <p className="text-center text-sm text-[#A1A1AA] py-10">Không tìm thấy kết quả phù hợp.</p>
+        <p className="text-center text-sm text-[#8E93A8] py-10">Không tìm thấy kết quả phù hợp.</p>
       )}
 
       {!loading && results.length > 0 && (filter === 'songs' || filter === 'remix') && (
-        <div className="space-y-1">
+        <div className="p-2 sm:p-3 rounded-3xl liquid-glass space-y-1">
           {results.map((track, i) => (
             <TrackRow
               key={track.id}

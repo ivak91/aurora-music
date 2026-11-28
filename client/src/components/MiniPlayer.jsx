@@ -47,64 +47,66 @@ export default function MiniPlayer() {
 
   return (
     <>
-      {/* Mobile Floating Mini Player — Liquid Glass */}
+      {/* Mobile Floating Liquid Glass Mini Player */}
       <div
         onClick={() => setFullScreen(true, 'cover')}
-        className="lg:hidden fixed bottom-[70px] left-3 right-3 z-40 glass-panel-heavy rounded-2xl p-2.5 cursor-pointer"
+        className="lg:hidden fixed bottom-[78px] left-3 right-3 z-40 liquid-bar rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition-transform"
       >
         <div className="flex items-center gap-3">
           <img
             src={currentTrack.thumbnail}
             alt={currentTrack.title}
-            className="w-11 h-11 rounded-xl object-cover flex-shrink-0 shadow-lg"
+            className="w-11 h-11 rounded-xl object-cover flex-shrink-0 border border-white/10"
           />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold truncate text-white">{currentTrack.title}</div>
-            <div className="text-xs text-[#A1A1AA] truncate">{currentTrack.artist}</div>
+            <div className="text-xs text-[#9498AC] truncate">{currentTrack.artist}</div>
           </div>
           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => toggleFavorite(currentTrack)} className="p-2 text-[#A1A1AA]">
+            <button onClick={() => toggleFavorite(currentTrack)} className="p-2 text-[#9498AC] hover:text-white">
               <Heart className={`w-5 h-5 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : ''}`} />
             </button>
             <button
               onClick={togglePlay}
-              className="w-10 h-10 rounded-full btn-glow text-white flex items-center justify-center"
+              className="w-10 h-10 rounded-full liquid-btn-primary flex items-center justify-center"
             >
-              {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
+              {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
             </button>
           </div>
         </div>
         <div className="mt-2 h-1 w-full bg-white/10 rounded-full overflow-hidden">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-[#A78BFA] to-[#60A5FA]"
+            className="h-full bg-gradient-to-r from-[#8B5CF6] via-[#6366F1] to-[#60A5FA] transition-[width] duration-300"
             style={{ width: `${pct}%` }}
           />
         </div>
       </div>
 
-      {/* Desktop Bottom Player — Liquid Glass */}
-      <div className="hidden lg:flex fixed bottom-0 left-0 right-0 h-20 z-40 glass-panel-heavy px-6 items-center justify-between gap-6">
+      {/* Desktop Floating Liquid Glass Bottom Player */}
+      <div className="hidden lg:flex fixed bottom-3 left-[268px] right-4 h-[78px] z-40 liquid-bar rounded-3xl px-5 items-center justify-between gap-6">
         <div
           onClick={() => setFullScreen(true, 'cover')}
           className="flex items-center gap-3 w-72 min-w-0 cursor-pointer group"
         >
-          <img
-            src={currentTrack.thumbnail}
-            alt={currentTrack.title}
-            className="w-12 h-12 rounded-xl object-cover flex-shrink-0 shadow-lg"
-          />
+          <div className="relative flex-shrink-0">
+            <img
+              src={currentTrack.thumbnail}
+              alt={currentTrack.title}
+              className="w-12 h-12 rounded-xl object-cover border border-white/10 shadow-lg group-hover:scale-105 transition-transform duration-300"
+            />
+          </div>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-semibold truncate group-hover:text-[#A78BFA] transition-colors">
+            <div className="text-sm font-semibold truncate text-white group-hover:text-[#C4B5FD] transition-colors">
               {currentTrack.title}
             </div>
-            <div className="text-xs text-[#A1A1AA] truncate">{currentTrack.artist}</div>
+            <div className="text-xs text-[#8E93A8] truncate">{currentTrack.artist}</div>
           </div>
           <button
             onClick={(e) => {
               e.stopPropagation();
               toggleFavorite(currentTrack);
             }}
-            className="p-1.5 text-[#A1A1AA] hover:text-white transition-colors"
+            className="p-1.5 rounded-xl text-[#8E93A8] hover:text-white hover:bg-white/[0.07] transition-colors"
           >
             <Heart className={`w-4 h-4 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : ''}`} />
           </button>
@@ -114,62 +116,69 @@ export default function MiniPlayer() {
           <div className="flex items-center gap-4">
             <button
               onClick={toggleShuffle}
-              className={`p-1.5 transition-colors ${shuffle ? 'text-[#A78BFA]' : 'text-[#A1A1AA] hover:text-white'}`}
+              className={`p-1.5 rounded-lg transition-colors ${
+                shuffle ? 'text-[#C4B5FD] bg-violet-500/15' : 'text-[#8E93A8] hover:text-white'
+              }`}
+              title="Trộn bài"
             >
               <Shuffle className="w-4 h-4" />
             </button>
-            <button onClick={prevTrack} className="p-1.5 text-[#A1A1AA] hover:text-white transition-colors">
+            <button onClick={prevTrack} className="p-1.5 text-[#C6C9D6] hover:text-white active:scale-90 transition-all">
               <SkipBack className="w-5 h-5 fill-current" />
             </button>
             <button
               onClick={togglePlay}
-              className="w-10 h-10 rounded-full bg-white text-[#09090D] hover:scale-105 transition-transform flex items-center justify-center shadow-[0_0_20px_rgba(255,255,255,0.15)]"
+              className="w-10 h-10 rounded-full bg-white text-[#07080D] hover:scale-105 active:scale-95 transition-transform flex items-center justify-center shadow-[0_6px_18px_rgba(255,255,255,0.2)]"
             >
               {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
             </button>
-            <button onClick={nextTrack} className="p-1.5 text-[#A1A1AA] hover:text-white transition-colors">
+            <button onClick={nextTrack} className="p-1.5 text-[#C6C9D6] hover:text-white active:scale-90 transition-all">
               <SkipForward className="w-5 h-5 fill-current" />
             </button>
             <button
               onClick={cycleRepeat}
-              className={`p-1.5 transition-colors relative ${
-                repeat !== 'off' ? 'text-[#A78BFA]' : 'text-[#A1A1AA] hover:text-white'
+              className={`p-1.5 rounded-lg transition-colors relative ${
+                repeat !== 'off' ? 'text-[#C4B5FD] bg-violet-500/15' : 'text-[#8E93A8] hover:text-white'
               }`}
+              title="Lặp lại"
             >
               <Repeat className="w-4 h-4" />
               {repeat === 'one' && <span className="text-[9px] font-bold absolute -top-0.5 -right-0.5">1</span>}
             </button>
           </div>
-          <div className="w-full flex items-center gap-2 text-[11px] text-[#A1A1AA]">
-            <span className="w-10 text-right">{formatTime(currentTime)}</span>
+          <div className="w-full flex items-center gap-2.5 text-[11px] text-[#8E93A8] tabular-nums">
+            <span className="w-9 text-right">{formatTime(currentTime)}</span>
             <input
               type="range"
               min={0}
               max={duration || 100}
               value={currentTime}
               onChange={(e) => seekTo(Number(e.target.value))}
-              className="flex-1 h-1 cursor-pointer"
+              className="flex-1 liquid-range"
+              style={{
+                background: `linear-gradient(to right, #A78BFA 0%, #60A5FA ${pct}%, rgba(255,255,255,0.12) ${pct}%)`,
+              }}
             />
-            <span className="w-10">{formatTime(duration)}</span>
+            <span className="w-9">{formatTime(duration)}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 w-64 justify-end">
+        <div className="flex items-center gap-1.5 w-64 justify-end">
           <button
             onClick={() => setFullScreen(true, 'lyrics')}
-            className="p-2 rounded-lg text-[#A1A1AA] hover:text-white btn-glass"
+            className="p-2 rounded-xl text-[#8E93A8] hover:text-white hover:bg-white/[0.08] transition-colors"
             title="Lời bài hát"
           >
             <Mic2 className="w-4 h-4" />
           </button>
           <button
             onClick={() => setFullScreen(true, 'queue')}
-            className="p-2 rounded-lg text-[#A1A1AA] hover:text-white btn-glass"
+            className="p-2 rounded-xl text-[#8E93A8] hover:text-white hover:bg-white/[0.08] transition-colors"
             title="Hàng đợi"
           >
             <ListMusic className="w-4 h-4" />
           </button>
-          <button onClick={toggleMute} className="p-2 text-[#A1A1AA] hover:text-white transition-colors">
+          <button onClick={toggleMute} className="p-2 rounded-xl text-[#8E93A8] hover:text-white hover:bg-white/[0.08]">
             {isMuted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
           <input
@@ -178,11 +187,16 @@ export default function MiniPlayer() {
             max={100}
             value={isMuted ? 0 : volume}
             onChange={(e) => setVolume(Number(e.target.value))}
-            className="w-20 h-1 cursor-pointer"
+            className="w-20 liquid-range"
+            style={{
+              background: `linear-gradient(to right, #A78BFA 0%, #60A5FA ${isMuted ? 0 : volume}%, rgba(255,255,255,0.12) ${
+                isMuted ? 0 : volume
+              }%)`,
+            }}
           />
           <button
             onClick={() => setFullScreen(true, 'cover')}
-            className="p-2 rounded-lg text-[#A1A1AA] hover:text-white btn-glass"
+            className="p-2 rounded-xl text-[#8E93A8] hover:text-white hover:bg-white/[0.08] transition-colors"
             title="Mở rộng"
           >
             <Maximize2 className="w-4 h-4" />

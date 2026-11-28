@@ -156,6 +156,20 @@ class MusicProvider {
     return this.fetchJson(`/api/playlist/${encodeURIComponent(id)}`);
   }
 
+  cleanLyricsQuery(rawTitle, rawArtist) {
+    const cleanTitle = (rawTitle || '')
+      .replace(/[(\[{][^)\]}]*(official|mv|m\/v|video|audio|lyric|lyrics|visualizer|prod\.|feat\.|ft\.|remix|live|speed\s*up|slowed|tik\s*tok|vinahouse)[^)\]}]*[)\]}]/gi, '')
+      .replace(/\s*(?:\||\/\/|•|–|—|-)\s*(official.*|mv.*|lyric.*|audio.*|remix.*)$/i, '')
+      .replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.*$/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const cleanArtist = (rawArtist || '')
+      .replace(/\s*(?:-\s*topic|official|vevo|music)$/i, '')
+      .split(/\s*(?:,|&|\bx\b|feat\.?|ft\.?|\/)\s*/i)[0]
+      .trim();
+    return { cleanTitle: cleanTitle || rawTitle || '', cleanArtist };
+  }
+
   async getLyrics(track) {
     if (!track) return { found: false };
     try {
@@ -165,26 +179,35 @@ class MusicProvider {
       });
       if (track.videoId) params.set('video_id', track.videoId);
       if (track.durationSeconds) params.set('duration', String(track.durationSeconds));
-      return await this.fetchJson(`/api/lyrics?${params.toString()}`);
+      const backendResult = await this.fetchJson(`/api/lyrics?${params.toString()}`);
+      if (backendResult?.found) return backendResult;
     } catch {
-      // Direct LRCLIB fallback when backend is offline
-      try {
-        const res = await fetch(
-          `https://lrclib.net/api/search?q=${encodeURIComponent(`${track.title} ${track.artist}`)}`
-        );
+      // Fall through to direct LRCLIB fallback below
+    }
+
+    // Direct LRCLIB fallback with cleaned title/artist
+    try {
+      const { cleanTitle, cleanArtist } = this.cleanLyricsQuery(track.title, track.artist);
+      const queries = cleanArtist ? [`${cleanTitle} ${cleanArtist}`, cleanTitle] : [cleanTitle];
+      for (const q of queries) {
+        if (!q.trim()) continue;
+        const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
+        if (!res.ok) continue;
         const list = await res.json();
         if (list?.length) {
-          const best = list.find((m) => m.syncedLyrics) || list[0];
-          return {
-            found: true,
-            syncedLyrics: best.syncedLyrics || null,
-            plainLyrics: best.plainLyrics || null,
-            source: 'LRCLIB',
-          };
+          const best = list.find((m) => m.syncedLyrics) || list.find((m) => m.plainLyrics);
+          if (best) {
+            return {
+              found: true,
+              syncedLyrics: best.syncedLyrics || null,
+              plainLyrics: best.plainLyrics || null,
+              source: 'LRCLIB',
+            };
+          }
         }
-      } catch {}
-      return { found: false };
-    }
+      }
+    } catch {}
+    return { found: false };
   }
 }
 

@@ -31,19 +31,19 @@ export default function PlaylistModal({ trackToAdd, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl glass-panel-heavy p-5 space-y-4">
+    <div className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-3xl liquid-bar p-6 space-y-5">
         <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold">
+          <h3 className="text-lg font-bold text-white">
             {trackToAdd ? 'Thêm vào Playlist' : 'Tạo Playlist mới'}
           </h3>
-          <button onClick={onClose} className="p-1 text-[#A1A1AA] hover:text-white transition-colors">
+          <button onClick={onClose} className="p-1.5 rounded-xl text-[#8E93A8] hover:text-white hover:bg-white/[0.08]">
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {trackToAdd && playlists.length > 0 && (
-          <div className="space-y-2 max-h-48 overflow-y-auto">
+          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
             {playlists.map((pl) => (
               <button
                 key={pl.id}
@@ -51,38 +51,38 @@ export default function PlaylistModal({ trackToAdd, onClose }) {
                   await addTrackToPlaylist(pl.id, trackToAdd);
                   onClose();
                 }}
-                className="w-full flex items-center justify-between p-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-left transition-colors"
+                className="w-full flex items-center justify-between p-3 rounded-2xl liquid-glass hover:border-violet-400/35 text-left transition-all"
               >
-                <span className="font-medium text-sm truncate">{pl.title}</span>
-                <span className="text-xs text-[#A1A1AA]">{pl.tracks.length} bài</span>
+                <span className="font-medium text-sm text-white truncate">{pl.title}</span>
+                <span className="text-xs text-[#8E93A8]">{pl.tracks.length} bài</span>
               </button>
             ))}
           </div>
         )}
 
-        <form onSubmit={handleCreate} className="space-y-3 pt-2 border-t border-white/10">
+        <form onSubmit={handleCreate} className="space-y-3.5 pt-3 border-t border-white/[0.08]">
           <input
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Tên playlist mới..."
-            className="w-full px-3.5 py-2.5 rounded-xl glass-input text-sm"
+            className="w-full px-4 py-2.5 rounded-2xl liquid-input text-sm"
           />
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             {GRADIENTS.map((g) => (
               <button
                 type="button"
                 key={g}
                 onClick={() => setGradient(g)}
-                className={`w-7 h-7 rounded-full bg-gradient-to-br ${g} transition-all ${
-                  gradient === g ? 'ring-2 ring-white scale-110' : 'hover:scale-105'
+                className={`w-7 h-7 rounded-full bg-gradient-to-br ${g} transition-transform ${
+                  gradient === g ? 'ring-2 ring-white scale-110' : 'opacity-75 hover:opacity-100'
                 }`}
               />
             ))}
           </div>
           <button
             type="submit"
-            className="w-full py-2.5 rounded-xl btn-glow text-white font-semibold text-sm flex items-center justify-center gap-2"
+            className="w-full py-2.5 rounded-2xl liquid-btn-primary font-semibold text-sm flex items-center justify-center gap-2"
           >
             <Plus className="w-4 h-4" />
             {trackToAdd ? 'Tạo & Thêm bài hát' : 'Tạo Playlist'}
