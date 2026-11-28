@@ -18,7 +18,6 @@ import {
   Moon,
   UserRound,
   Leaf,
-  Share2,
   Gauge,
   Radio,
 } from 'lucide-react';
@@ -160,19 +159,6 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     }
   }, [activeLineIndex, fullScreenTab]);
 
-  const handleShareTrack = async () => {
-    if (!currentTrack) return;
-    const shareUrl = currentTrack.videoId
-      ? `${window.location.origin}/?v=${encodeURIComponent(currentTrack.videoId)}`
-      : window.location.href;
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      showToast('Đã sao chép liên kết bài hát!', 'success');
-    } catch {
-      showToast(shareUrl, 'info');
-    }
-  };
-
   if (!isFullScreen || !currentTrack) return null;
 
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
@@ -307,13 +293,6 @@ export default function FullScreenPlayer({ onOpenArtist }) {
           >
             <BackdropIcon className="w-3.5 h-3.5 text-[#C4B5FD]" />
             <span className="hidden sm:inline">{activeBackdropInfo.label}</span>
-          </button>
-          <button
-            onClick={handleShareTrack}
-            className="p-2.5 rounded-full liquid-btn-ghost"
-            title="Sao chép liên kết chia sẻ bài hát"
-          >
-            <Share2 className="w-4 h-4 text-white" />
           </button>
           <button
             onClick={() => toggleFavorite(currentTrack)}
