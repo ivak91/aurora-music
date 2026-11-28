@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Home, Search, Users, Library, Settings, Disc3 } from 'lucide-react';
+import { Home, Search, Users, Library, Settings, Disc3, Leaf } from 'lucide-react';
 import { useLibraryStore } from './stores/useLibraryStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { musicProvider } from './providers/musicProvider';
@@ -7,6 +7,7 @@ import { getHighResThumbnail } from './utils/format';
 import PlayerEngine from './components/PlayerEngine';
 import MiniPlayer from './components/MiniPlayer';
 import FullScreenPlayer from './components/FullScreenPlayer';
+import AfkMinimalPlayer from './components/AfkMinimalPlayer';
 import PlaylistModal from './components/PlaylistModal';
 import HomePage from './pages/HomePage';
 import SearchPage from './pages/SearchPage';
@@ -32,6 +33,9 @@ export default function App() {
   );
   const hydrate = useLibraryStore((s) => s.hydrate);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const afkMode = usePlayerStore((s) => s.afkMode);
+  const setAfkMode = usePlayerStore((s) => s.setAfkMode);
+  const toggleAfkMode = usePlayerStore((s) => s.toggleAfkMode);
   const setFullScreen = usePlayerStore((s) => s.setFullScreen);
 
   useEffect(() => {
@@ -52,13 +56,25 @@ export default function App() {
     return () => window.removeEventListener('aurora-perf-change', onPerfChange);
   }, []);
 
+  // Global Alt + M shortcut to toggle AFK Minimal Mode anytime
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.altKey && (e.key === 'm' || e.key === 'M')) {
+        e.preventDefault();
+        toggleAfkMode();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [toggleAfkMode]);
+
   // Connect Electron Windows System Tray & Global Media Keys
   useEffect(() => {
     if (!window.auroraDesktop?.onMediaCommand) return;
     return window.auroraDesktop.onMediaCommand((cmd) => {
       const store = usePlayerStore.getState();
       if (cmd === 'play-pause') store.togglePlay();
-      if (cmd === 'next') store.nextTrack();
+      if (cmd === 'next') store.nextTrack(false);
       if (cmd === 'prev') store.prevTrack();
     });
   }, []);
@@ -87,140 +103,162 @@ export default function App() {
     switchTab('artists');
   };
 
-  const ambientThumb = perfMode !== 'smooth' ? getHighResThumbnail(currentTrack?.thumbnail, currentTrack?.videoId) : '';
+  const ambientThumb =
+    perfMode !== 'smooth' && perfMode !== 'lite'
+      ? getHighResThumbnail(currentTrack?.thumbnail, currentTrack?.videoId)
+      : '';
 
   return (
-    <div className="min-h-screen aurora-canvas text-[#F4F5F8] flex selection:bg-violet-500/30 selection:text-white">
-      {/* Lightweight ambient backdrop (heavy animated orbs only run in Ultra mode) */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        {perfMode === 'ultra' && (
-          <>
-            <div className="aurora-orb absolute -top-28 -left-24 w-[420px] h-[420px] rounded-full bg-violet-700/12 blur-[120px]" />
-            <div
-              className="aurora-orb absolute top-1/3 -right-32 w-[380px] h-[380px] rounded-full bg-blue-600/10 blur-[120px]"
-              style={{ animationDelay: '-6s' }}
-            />
-          </>
-        )}
-        {ambientThumb && (
-          <div
-            className="absolute inset-0 opacity-[0.07] blur-[64px] saturate-[1.5] scale-105 transition-opacity duration-700"
-            style={{
-              backgroundImage: `url(${ambientThumb})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-            }}
-          />
-        )}
-      </div>
-
+    <>
+      {/* Audio Engine stays mounted forever so switching AFK Mode NEVER interrupts music */}
       <PlayerEngine />
 
-      {/* Desktop Floating Liquid Glass Sidebar */}
-      <aside className="hidden lg:flex flex-col w-60 fixed top-3 bottom-3 left-3 rounded-3xl liquid-bar p-4 z-30">
-        <div className="flex items-center gap-3 px-2 pt-1 pb-6">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 via-indigo-500 to-blue-500 flex items-center justify-center shadow-[0_6px_20px_rgba(99,102,241,0.35)] border border-white/25">
-            <Disc3 className="w-5 h-5 text-white" />
+      {afkMode ? (
+        <AfkMinimalPlayer />
+      ) : (
+        <div className="min-h-screen aurora-canvas text-[#F4F5F8] flex selection:bg-violet-500/30 selection:text-white">
+          {/* Lightweight ambient backdrop (heavy animated orbs only run in Ultra mode) */}
+          <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+            {perfMode === 'ultra' && (
+              <>
+                <div className="aurora-orb absolute -top-28 -left-24 w-[420px] h-[420px] rounded-full bg-violet-700/12 blur-[120px]" />
+                <div
+                  className="aurora-orb absolute top-1/3 -right-32 w-[380px] h-[380px] rounded-full bg-blue-600/10 blur-[120px]"
+                  style={{ animationDelay: '-6s' }}
+                />
+              </>
+            )}
+            {ambientThumb && (
+              <div
+                className="absolute inset-0 opacity-[0.07] blur-[64px] saturate-[1.5] scale-105 transition-opacity duration-700"
+                style={{
+                  backgroundImage: `url(${ambientThumb})`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                }}
+              />
+            )}
           </div>
-          <div>
-            <div className="font-extrabold text-base tracking-tight text-white leading-tight">Aurora Music</div>
-            <div className="text-[10px] font-medium text-[#8C90A4] tracking-wide">Liquid Glass</div>
-          </div>
-        </div>
 
-        <nav className="space-y-1.5 flex-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = !detail && activeTab === item.id;
-            return (
+          {/* Desktop Floating Liquid Glass Sidebar */}
+          <aside className="hidden lg:flex flex-col w-60 fixed top-3 bottom-3 left-3 rounded-3xl liquid-bar p-4 z-30">
+            <div className="flex items-center gap-3 px-2 pt-1 pb-6">
+              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 via-indigo-500 to-blue-500 flex items-center justify-center shadow-[0_6px_20px_rgba(99,102,241,0.35)] border border-white/25">
+                <Disc3 className="w-5 h-5 text-white" />
+              </div>
+              <div>
+                <div className="font-extrabold text-base tracking-tight text-white leading-tight">Aurora Music</div>
+                <div className="text-[10px] font-medium text-[#8C90A4] tracking-wide">Liquid Glass</div>
+              </div>
+            </div>
+
+            <nav className="space-y-1.5 flex-1">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = !detail && activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => switchTab(item.id)}
+                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-all duration-200 ${
+                      active
+                        ? 'liquid-pill-active'
+                        : 'text-[#969AB0] hover:text-white hover:bg-white/[0.05] border border-transparent'
+                    }`}
+                  >
+                    <Icon className={`w-[18px] h-[18px] ${active ? 'text-[#C4B5FD]' : ''}`} />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* 1-Click AFK Minimal Mode Launcher */}
+            <div className="pt-3 pb-3">
               <button
-                key={item.id}
-                onClick={() => switchTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-all duration-200 ${
-                  active
-                    ? 'liquid-pill-active'
-                    : 'text-[#969AB0] hover:text-white hover:bg-white/[0.05] border border-transparent'
-                }`}
+                onClick={() => setAfkMode(true)}
+                className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-2xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-400/25 text-emerald-300 text-xs font-semibold transition-colors"
+                title="Thu gọn toàn bộ web về màn hình đen siêu nhẹ chỉ nghe nhạc (Alt + M)"
               >
-                <Icon className={`w-[18px] h-[18px] ${active ? 'text-[#C4B5FD]' : ''}`} />
-                {item.label}
+                <Leaf className="w-4 h-4" />
+                <span>Chế độ Treo máy</span>
               </button>
-            );
-          })}
-        </nav>
+            </div>
 
-        <div className="mt-auto pt-4 border-t border-white/[0.06] px-2">
-          <div className="text-[11px] text-[#6E7285] flex items-center justify-between">
-            <span>Aurora v4.2.2</span>
-            <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              24/7
-            </span>
-          </div>
+            <div className="pt-3 border-t border-white/[0.06] px-2">
+              <div className="text-[11px] text-[#6E7285] flex items-center justify-between">
+                <span>Aurora v4.2.3</span>
+                <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  24/7
+                </span>
+              </div>
+            </div>
+          </aside>
+
+          {/* Main Content */}
+          <main className="relative z-10 flex-1 lg:pl-[268px] pb-44 lg:pb-32 px-4 sm:px-8 pt-6 max-w-7xl mx-auto w-full">
+            {detail ? (
+              <DetailView
+                detail={detail}
+                onBack={() => setDetail(null)}
+                onOpenDetail={openDetail}
+                onAddToPlaylist={(track) => setPlaylistModal({ open: true, track })}
+              />
+            ) : activeTab === 'home' ? (
+              <HomePage
+                onOpenDetail={openDetail}
+                onAddToPlaylist={(track) => setPlaylistModal({ open: true, track })}
+              />
+            ) : activeTab === 'artists' ? (
+              <ArtistsPage onOpenDetail={openDetail} />
+            ) : activeTab === 'search' ? (
+              <SearchPage
+                onOpenDetail={openDetail}
+                onAddToPlaylist={(track) => setPlaylistModal({ open: true, track })}
+              />
+            ) : activeTab === 'library' ? (
+              <LibraryPage
+                onOpenDetail={openDetail}
+                onCreatePlaylist={() => setPlaylistModal({ open: true, track: null })}
+                onAddToPlaylist={(track) => setPlaylistModal({ open: true, track })}
+              />
+            ) : (
+              <SettingsPage />
+            )}
+          </main>
+
+          {/* Mobile Floating Liquid Glass Bottom Dock */}
+          <nav className="lg:hidden fixed bottom-2.5 left-3 right-3 h-[60px] z-40 liquid-bar rounded-2xl flex items-center justify-around px-1">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = !detail && activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => switchTab(item.id)}
+                  className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-xl transition-all ${
+                    active ? 'text-[#C4B5FD] bg-white/[0.08]' : 'text-[#8C90A4] hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-[18px] h-[18px]" />
+                  <span className="text-[10px] font-medium">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <MiniPlayer />
+          <FullScreenPlayer onOpenArtist={openArtistFromTrack} />
+
+          {playlistModal.open && (
+            <PlaylistModal
+              trackToAdd={playlistModal.track}
+              onClose={() => setPlaylistModal({ open: false, track: null })}
+            />
+          )}
         </div>
-      </aside>
-
-      {/* Main Content */}
-      <main className="relative z-10 flex-1 lg:pl-[268px] pb-44 lg:pb-32 px-4 sm:px-8 pt-6 max-w-7xl mx-auto w-full">
-        {detail ? (
-          <DetailView
-            detail={detail}
-            onBack={() => setDetail(null)}
-            onOpenDetail={openDetail}
-            onAddToPlaylist={(track) => setPlaylistModal({ open: true, track })}
-          />
-        ) : activeTab === 'home' ? (
-          <HomePage
-            onOpenDetail={openDetail}
-            onAddToPlaylist={(track) => setPlaylistModal({ open: true, track })}
-          />
-        ) : activeTab === 'artists' ? (
-          <ArtistsPage onOpenDetail={openDetail} />
-        ) : activeTab === 'search' ? (
-          <SearchPage
-            onOpenDetail={openDetail}
-            onAddToPlaylist={(track) => setPlaylistModal({ open: true, track })}
-          />
-        ) : activeTab === 'library' ? (
-          <LibraryPage
-            onOpenDetail={openDetail}
-            onCreatePlaylist={() => setPlaylistModal({ open: true, track: null })}
-            onAddToPlaylist={(track) => setPlaylistModal({ open: true, track })}
-          />
-        ) : (
-          <SettingsPage />
-        )}
-      </main>
-
-      {/* Mobile Floating Liquid Glass Bottom Dock */}
-      <nav className="lg:hidden fixed bottom-2.5 left-3 right-3 h-[60px] z-40 liquid-bar rounded-2xl flex items-center justify-around px-1">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = !detail && activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => switchTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-xl transition-all ${
-                active ? 'text-[#C4B5FD] bg-white/[0.08]' : 'text-[#8C90A4] hover:text-white'
-              }`}
-            >
-              <Icon className="w-[18px] h-[18px]" />
-              <span className="text-[10px] font-medium">{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      <MiniPlayer />
-      <FullScreenPlayer onOpenArtist={openArtistFromTrack} />
-
-      {playlistModal.open && (
-        <PlaylistModal
-          trackToAdd={playlistModal.track}
-          onClose={() => setPlaylistModal({ open: false, track: null })}
-        />
       )}
-    </div>
+    </>
   );
 }

@@ -412,3 +412,40 @@ html[data-perf="ultra"] .liquid-card {
     rgba(9, 10, 16, 0.74) 100%
   );
 }
+
+
+/* LITE / ECO FULL-WEB MODE: Strip all blur, shadows, gradients, transitions & animations */
+html[data-perf="lite"],
+html[data-perf="lite"] body,
+html[data-perf="lite"] .aurora-canvas {
+  background: #050507 !important;
+}
+
+html[data-perf="lite"] *,
+html[data-perf="lite"] *::before,
+html[data-perf="lite"] *::after {
+  animation: none !important;
+  transition: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-perf="lite"] .liquid-glass,
+html[data-perf="lite"] .liquid-bar,
+html[data-perf="lite"] .liquid-card,
+html[data-perf="lite"] .glass-panel {
+  background: #0C0C10 !important;
+  border-color: #1E1E26 !important;
+  box-shadow: none !important;
+}
+
+html[data-perf="lite"] .liquid-card:hover {
+  transform: none !important;
+  border-color: #383848 !important;
+  box-shadow: none !important;
+}
+
+html[data-perf="lite"] .liquid-btn-primary {
+  background: #7C3AED !important;
+  box-shadow: none !important;
+}

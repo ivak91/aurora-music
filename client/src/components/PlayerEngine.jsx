@@ -25,6 +25,10 @@ export default function PlayerEngine() {
   const volume = usePlayerStore((s) => s.volume);
   const isMuted = usePlayerStore((s) => s.isMuted);
   const playTrigger = usePlayerStore((s) => s.playTrigger);
+  const afkMode = usePlayerStore((s) => s.afkMode);
+  const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
+  const sleepTimerEnd = usePlayerStore((s) => s.sleepTimerEnd);
+
   const ytPlayerRef = useRef(null);
   const ytReadyRef = useRef(false);
   const audioRef = useRef(null);
@@ -40,7 +44,7 @@ export default function PlayerEngine() {
     });
   }, []);
 
-  // Initialize YouTube IFrame Player once at root
+  // Initialize YouTube IFrame Player once at root (never unmounts when switching to AFK mode!)
   useEffect(() => {
     let mounted = true;
     loadYouTubeIframeApi().then((YT) => {
@@ -55,7 +59,7 @@ export default function PlayerEngine() {
         height: '100%',
         playerVars: {
           autoplay: 1,
-          controls: 1,
+          controls: 0,
           rel: 0,
           modestbranding: 1,
           playsinline: 1,
@@ -70,7 +74,10 @@ export default function PlayerEngine() {
             e.target.setVolume(usePlayerStore.getState().volume);
             const active = usePlayerStore.getState().currentTrack;
             if (active?.videoId) {
-              e.target.loadVideoById(active.videoId);
+              e.target.loadVideoById({
+                videoId: active.videoId,
+                suggestedQuality: 'small',
+              });
             }
           },
           onStateChange: (e) => {
@@ -80,12 +87,16 @@ export default function PlayerEngine() {
               usePlayerStore.getState().setPlaying(true);
               usePlayerStore.getState().setBuffering(false);
               usePlayerStore.getState().setPlayerError(null);
+              try {
+                // Keep hidden video decoding minimal since Aurora is audio-only
+                e.target.setPlaybackQuality?.('small');
+              } catch {}
             } else if (e.data === YTState.PAUSED) {
               usePlayerStore.getState().setPlaying(false);
             } else if (e.data === YTState.BUFFERING) {
               usePlayerStore.getState().setBuffering(true);
             } else if (e.data === YTState.ENDED) {
-              usePlayerStore.getState().nextTrack();
+              usePlayerStore.getState().nextTrack(true);
             }
           },
           onError: (e) => {
@@ -101,7 +112,7 @@ export default function PlayerEngine() {
               usePlayerStore
                 .getState()
                 .setPlayerError(`Video này không cho phép nhúng (mã ${code}). Đang chuyển bài kế tiếp...`);
-              setTimeout(() => usePlayerStore.getState().nextTrack(), 1600);
+              setTimeout(() => usePlayerStore.getState().nextTrack(true), 1600);
             } else {
               usePlayerStore.getState().setPlayerError(`Không thể phát bài hát này (mã ${code}).`);
             }
@@ -124,7 +135,10 @@ export default function PlayerEngine() {
         audioRef.current.removeAttribute('src');
       }
       if (ytReadyRef.current && ytPlayerRef.current) {
-        ytPlayerRef.current.loadVideoById(currentTrack.videoId);
+        ytPlayerRef.current.loadVideoById({
+          videoId: currentTrack.videoId,
+          suggestedQuality: 'small',
+        });
       }
     } else if (currentTrack.streamUrl && audioRef.current) {
       if (ytReadyRef.current && ytPlayerRef.current?.stopVideo) {
@@ -133,6 +147,9 @@ export default function PlayerEngine() {
       audioRef.current.src = currentTrack.streamUrl;
       audioRef.current.play().catch(() => {});
     }
+
+    // Update browser tab title so user sees current track even when minimized / AFK
+    document.title = `${currentTrack.title} • ${currentTrack.artist} | Aurora Music`;
 
     // Update OS Media Session metadata
     if ('mediaSession' in navigator) {
@@ -144,7 +161,7 @@ export default function PlayerEngine() {
       });
       navigator.mediaSession.setActionHandler('play', () => usePlayerStore.getState().setPlaying(true));
       navigator.mediaSession.setActionHandler('pause', () => usePlayerStore.getState().setPlaying(false));
-      navigator.mediaSession.setActionHandler('nexttrack', () => usePlayerStore.getState().nextTrack());
+      navigator.mediaSession.setActionHandler('nexttrack', () => usePlayerStore.getState().nextTrack(false));
       navigator.mediaSession.setActionHandler('previoustrack', () => usePlayerStore.getState().prevTrack());
     }
   }, [currentTrack?.id, playTrigger]);
@@ -173,9 +190,15 @@ export default function PlayerEngine() {
     }
   }, [volume, isMuted]);
 
-  // Poll progress smoothly without re-rendering app tree
+  // Adaptive low-CPU progress polling:
+  // - 0 updates when tab is hidden / minimized
+  // - 1000ms in AFK Minimal Mode
+  // - 500ms in Normal Mode
   useEffect(() => {
-    const timer = setInterval(() => {
+    const intervalMs = afkMode ? 1000 : 500;
+
+    const syncProgressOnce = () => {
+      if (document.hidden) return;
       const active = usePlayerStore.getState().currentTrack;
       if (!active || !usePlayerStore.getState().isPlaying) return;
       if (active.videoId && ytReadyRef.current && ytPlayerRef.current?.getCurrentTime) {
@@ -187,9 +210,31 @@ export default function PlayerEngine() {
           .getState()
           .setProgress(audioRef.current.currentTime || 0, audioRef.current.duration || active.durationSeconds || 0);
       }
-    }, 350);
+    };
+
+    const timer = setInterval(syncProgressOnce, intervalMs);
+    const onVisibility = () => {
+      if (!document.hidden) syncProgressOnce();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [afkMode]);
+
+  // Sleep Timer watcher (runs only when timed sleep is active)
+  useEffect(() => {
+    if (sleepTimerMode !== 'time' || !sleepTimerEnd) return;
+    const timer = setInterval(() => {
+      if (Date.now() >= sleepTimerEnd) {
+        usePlayerStore.getState().setPlaying(false);
+        usePlayerStore.getState().clearSleepTimer();
+      }
+    }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [sleepTimerMode, sleepTimerEnd]);
 
   return (
     <>
@@ -200,13 +245,13 @@ export default function PlayerEngine() {
           usePlayerStore.getState().setBuffering(false);
         }}
         onPause={() => usePlayerStore.getState().setPlaying(false)}
-        onEnded={() => usePlayerStore.getState().nextTrack()}
+        onEnded={() => usePlayerStore.getState().nextTrack(true)}
         onError={() => usePlayerStore.getState().setPlayerError('Không thể tải luồng âm thanh.')}
       />
-      {/* Audio-only hidden YouTube IFrame host (no floating popup) */}
+      {/* Audio-only hidden YouTube IFrame host (compact 160x90 to minimize video decoder work) */}
       <div
         aria-hidden="true"
-        className="fixed -left-[9999px] -top-[9999px] w-[200px] h-[200px] opacity-0 pointer-events-none overflow-hidden -z-50"
+        className="fixed -left-[9999px] -top-[9999px] w-[160px] h-[90px] opacity-0 pointer-events-none overflow-hidden -z-50"
       >
         <div id="aurora-yt-iframe" className="w-full h-full" />
       </div>

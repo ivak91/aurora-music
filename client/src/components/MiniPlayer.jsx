@@ -12,6 +12,7 @@ import {
   Mic2,
   Repeat,
   Shuffle,
+  Leaf,
 } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
@@ -34,6 +35,7 @@ export default function MiniPlayer() {
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const cycleRepeat = usePlayerStore((s) => s.cycleRepeat);
   const setFullScreen = usePlayerStore((s) => s.setFullScreen);
+  const setAfkMode = usePlayerStore((s) => s.setAfkMode);
   const seekTo = usePlayerStore((s) => s.seekTo);
 
   const currentTime = useProgressStore((s) => s.currentTime);
@@ -62,6 +64,13 @@ export default function MiniPlayer() {
             <div className="text-xs text-[#9498AC] truncate">{currentTrack.artist}</div>
           </div>
           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => setAfkMode(true)}
+              className="p-2 text-emerald-300/90 hover:text-emerald-200"
+              title="Chế độ Treo máy (siêu nhẹ)"
+            >
+              <Leaf className="w-4 h-4" />
+            </button>
             <button onClick={() => toggleFavorite(currentTrack)} className="p-2 text-[#9498AC] hover:text-white">
               <Heart className={`w-5 h-5 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : ''}`} />
             </button>
@@ -165,7 +174,14 @@ export default function MiniPlayer() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 w-64 justify-end">
+        <div className="flex items-center gap-1.5 w-72 justify-end">
+          <button
+            onClick={() => setAfkMode(true)}
+            className="p-2 rounded-xl text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/15 transition-colors"
+            title="Chế độ Treo máy siêu nhẹ (Alt + M)"
+          >
+            <Leaf className="w-4 h-4" />
+          </button>
           <button
             onClick={() => setFullScreen(true, 'lyrics')}
             className="p-2 rounded-xl text-[#8E93A8] hover:text-white hover:bg-white/[0.08] transition-colors"

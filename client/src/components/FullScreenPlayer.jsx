@@ -17,6 +17,7 @@ import {
   Image as ImageIcon,
   Moon,
   UserRound,
+  Leaf,
 } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
@@ -59,6 +60,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const fullScreenTab = usePlayerStore((s) => s.fullScreenTab);
   const setFullScreen = usePlayerStore((s) => s.setFullScreen);
   const setFullScreenTab = usePlayerStore((s) => s.setFullScreenTab);
+  const setAfkMode = usePlayerStore((s) => s.setAfkMode);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const queue = usePlayerStore((s) => s.queue);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
@@ -262,6 +264,14 @@ export default function FullScreenPlayer({ onOpenArtist }) {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setAfkMode(true)}
+            className="px-3 py-2 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-300 text-xs font-medium inline-flex items-center gap-1.5"
+            title="Chuyển sang chế độ Treo máy tối giản (Alt + M)"
+          >
+            <Leaf className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Treo máy</span>
+          </button>
           <button
             onClick={cycleBackdrop}
             className="px-3 py-2 rounded-full liquid-btn-ghost text-xs font-medium inline-flex items-center gap-1.5"

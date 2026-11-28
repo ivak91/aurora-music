@@ -9,9 +9,11 @@ import {
   ChevronDown,
   Zap,
   Database,
+  Leaf,
 } from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { useLibraryStore } from '../stores/useLibraryStore';
+import { usePlayerStore } from '../stores/usePlayerStore';
 
 const PERF_OPTIONS = [
   {
@@ -21,8 +23,13 @@ const PERF_OPTIONS = [
   },
   {
     id: 'smooth',
-    title: 'Siêu mượt (Tiết kiệm GPU tối đa)',
-    desc: 'Tắt toàn bộ hiệu ứng kính mờ & chuyển động nặng, tối ưu cao nhất cho laptop văn phòng hoặc tiết kiệm pin.',
+    title: 'Siêu mượt (Tiết kiệm GPU)',
+    desc: 'Tắt kính mờ backdrop-filter và chuyển động nền nặng, giữ giao diện đẹp tối sâu.',
+  },
+  {
+    id: 'lite',
+    title: 'Tối giản toàn web (Siêu nhẹ — 0 hiệu ứng)',
+    desc: 'Tắt 100% kính mờ, đổ bóng, gradient, chuyển cảnh & animation trên mọi trang để giảm lag tối đa.',
   },
   {
     id: 'ultra',
@@ -44,7 +51,8 @@ export default function SettingsPage() {
   const clearAllData = useLibraryStore((s) => s.clearAllData);
 
   const isWindowsDesktop = Boolean(window.auroraDesktop);
-  const appVersion = window.auroraDesktop?.appVersion || '4.2.2';
+  const setAfkMode = usePlayerStore((s) => s.setAfkMode);
+  const appVersion = window.auroraDesktop?.appVersion || '4.2.3';
 
   useEffect(() => {
     if (!window.auroraDesktop?.onUpdateStatus) return;
@@ -97,6 +105,33 @@ export default function SettingsPage() {
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Cài đặt hệ thống</h1>
         <p className="text-sm text-[#8E93A8] mt-1">
           Cấu hình Backend 24/7, chế độ mượt giảm tải GPU và bộ nhớ đệm trình duyệt.
+        </p>
+      </div>
+
+      {/* Dedicated AFK Minimalist Listening Mode Card */}
+      <div className="p-6 rounded-3xl liquid-glass border-emerald-400/20 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 font-semibold text-white">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center">
+              <Leaf className="w-4 h-4 text-emerald-300" />
+            </div>
+            <div>
+              <div>Chế độ Treo máy (Chỉ nghe nhạc)</div>
+              <div className="text-[11px] font-normal text-[#8E93A8]">
+                Phím tắt nhanh: Alt + M
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAfkMode(true)}
+            className="px-4 py-2.5 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-xs font-semibold inline-flex items-center gap-1.5"
+          >
+            <Leaf className="w-4 h-4" /> Bật chế độ Treo máy
+          </button>
+        </div>
+        <p className="text-xs text-[#9498AC] leading-relaxed">
+          Gỡ hoàn toàn giao diện nặng, ảnh bìa và hiệu ứng khỏi màn hình, chỉ giữ trình phát âm thanh tối giản trên nền đen thuần kèm Hẹn giờ tắt nhạc, Tắt màn hình OLED và Tìm kiếm/Thư viện dạng chữ thuần để treo máy cực ít tốn RAM & CPU.
         </p>
       </div>
 

@@ -9,6 +9,14 @@ export function registerSeekHandler(fn) {
   seekHandler = fn;
 }
 
+const getInitialAfkMode = () => {
+  try {
+    return localStorage.getItem('aurora_afk_mode') === '1';
+  } catch {
+    return false;
+  }
+};
+
 export const usePlayerStore = create((set, get) => ({
   currentTrack: null,
   queue: [],
@@ -24,6 +32,46 @@ export const usePlayerStore = create((set, get) => ({
   playerError: null,
   playTrigger: 0,
 
+  // Ultra-Lite AFK Mode (unmounts heavy UI, keeps audio engine running)
+  afkMode: getInitialAfkMode(),
+
+  // Sleep Timer for AFK listening ('time' | 'track' | null)
+  sleepTimerMode: null,
+  sleepTimerEnd: null,
+
+  setAfkMode: (enabled) => {
+    const val = Boolean(enabled);
+    try {
+      localStorage.setItem('aurora_afk_mode', val ? '1' : '0');
+    } catch {}
+    set((s) => ({
+      afkMode: val,
+      isFullScreen: val ? false : s.isFullScreen,
+    }));
+  },
+
+  toggleAfkMode: () => {
+    const next = !get().afkMode;
+    get().setAfkMode(next);
+  },
+
+  setSleepTimer: (value) => {
+    if (!value) {
+      set({ sleepTimerMode: null, sleepTimerEnd: null });
+      return;
+    }
+    if (value === 'track') {
+      set({ sleepTimerMode: 'track', sleepTimerEnd: null });
+      return;
+    }
+    const mins = Number(value);
+    if (Number.isFinite(mins) && mins > 0) {
+      set({ sleepTimerMode: 'time', sleepTimerEnd: Date.now() + mins * 60 * 1000 });
+    }
+  },
+
+  clearSleepTimer: () => set({ sleepTimerMode: null, sleepTimerEnd: null }),
+
   playTrack: (track, list = null, openFullScreen = false) => {
     if (!track) return;
     const queue = list && list.length ? list : [track];
@@ -38,7 +86,7 @@ export const usePlayerStore = create((set, get) => ({
       isPlaying: true,
       isBuffering: true,
       playerError: null,
-      isFullScreen: openFullScreen ? true : s.isFullScreen,
+      isFullScreen: s.afkMode ? false : openFullScreen ? true : s.isFullScreen,
       playTrigger: s.playTrigger + 1,
     }));
 
@@ -69,10 +117,14 @@ export const usePlayerStore = create((set, get) => ({
   setBuffering: (isBuffering) => set({ isBuffering }),
   setPlayerError: (playerError) => set({ playerError }),
 
-  nextTrack: () => {
-    const { queue, currentIndex, shuffle, repeat } = get();
+  nextTrack: (fromAutoEnd = false) => {
+    const { queue, currentIndex, shuffle, repeat, sleepTimerMode } = get();
+    if (fromAutoEnd && sleepTimerMode === 'track') {
+      set({ isPlaying: false, sleepTimerMode: null, sleepTimerEnd: null });
+      return;
+    }
     if (!queue.length) return;
-    if (repeat === 'one') {
+    if (repeat === 'one' && fromAutoEnd) {
       get().seekTo(0);
       set({ isPlaying: true });
       return;
@@ -151,7 +203,7 @@ export const usePlayerStore = create((set, get) => ({
 
   setFullScreen: (isFullScreen, tab) =>
     set((s) => ({
-      isFullScreen,
+      isFullScreen: s.afkMode ? false : isFullScreen,
       fullScreenTab: tab || s.fullScreenTab,
     })),
 
