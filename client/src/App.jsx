@@ -27,6 +27,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('home');
   const [detail, setDetail] = useState(null);
   const [playlistModal, setPlaylistModal] = useState({ open: false, track: null });
+  const [perfMode, setPerfMode] = useState(
+    () => localStorage.getItem('aurora_perf_mode') || 'balanced'
+  );
   const hydrate = useLibraryStore((s) => s.hydrate);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const setFullScreen = usePlayerStore((s) => s.setFullScreen);
@@ -34,6 +37,20 @@ export default function App() {
   useEffect(() => {
     hydrate();
   }, [hydrate]);
+
+  // Apply GPU performance mode immediately to <html data-perf="...">
+  useEffect(() => {
+    document.documentElement.dataset.perf = perfMode;
+  }, [perfMode]);
+
+  useEffect(() => {
+    const onPerfChange = (e) => {
+      const next = e.detail || localStorage.getItem('aurora_perf_mode') || 'balanced';
+      setPerfMode(next);
+    };
+    window.addEventListener('aurora-perf-change', onPerfChange);
+    return () => window.removeEventListener('aurora-perf-change', onPerfChange);
+  }, []);
 
   // Connect Electron Windows System Tray & Global Media Keys
   useEffect(() => {
@@ -70,20 +87,24 @@ export default function App() {
     switchTab('artists');
   };
 
-  const ambientThumb = getHighResThumbnail(currentTrack?.thumbnail);
+  const ambientThumb = perfMode !== 'smooth' ? getHighResThumbnail(currentTrack?.thumbnail, currentTrack?.videoId) : '';
 
   return (
     <div className="min-h-screen aurora-canvas text-[#F4F5F8] flex selection:bg-violet-500/30 selection:text-white">
-      {/* Subtle low-luminance ambient orbs behind the dark glass */}
+      {/* Lightweight ambient backdrop (heavy animated orbs only run in Ultra mode) */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="aurora-orb absolute -top-28 -left-24 w-[420px] h-[420px] rounded-full bg-violet-700/12 blur-[120px]" />
-        <div
-          className="aurora-orb absolute top-1/3 -right-32 w-[380px] h-[380px] rounded-full bg-blue-600/10 blur-[120px]"
-          style={{ animationDelay: '-6s' }}
-        />
+        {perfMode === 'ultra' && (
+          <>
+            <div className="aurora-orb absolute -top-28 -left-24 w-[420px] h-[420px] rounded-full bg-violet-700/12 blur-[120px]" />
+            <div
+              className="aurora-orb absolute top-1/3 -right-32 w-[380px] h-[380px] rounded-full bg-blue-600/10 blur-[120px]"
+              style={{ animationDelay: '-6s' }}
+            />
+          </>
+        )}
         {ambientThumb && (
           <div
-            className="absolute inset-0 opacity-[0.09] blur-[95px] saturate-[1.8] scale-110 transition-all duration-1000"
+            className="absolute inset-0 opacity-[0.07] blur-[64px] saturate-[1.5] scale-105 transition-opacity duration-700"
             style={{
               backgroundImage: `url(${ambientThumb})`,
               backgroundSize: 'cover',
@@ -130,7 +151,7 @@ export default function App() {
 
         <div className="mt-auto pt-4 border-t border-white/[0.06] px-2">
           <div className="text-[11px] text-[#6E7285] flex items-center justify-between">
-            <span>Aurora v4.2</span>
+            <span>Aurora v4.2.2</span>
             <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               24/7

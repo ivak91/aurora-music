@@ -13,6 +13,7 @@ from cachetools import TTLCache
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -35,7 +36,7 @@ limiter = Limiter(key_func=get_remote_address, default_limits=[RATE_LIMIT])
 app = FastAPI(
     title="Aurora Music API v4",
     description="24/7 MusicProvider powered by ytmusicapi, Redis Hybrid Cache, and LRCLIB",
-    version="4.0.0",
+    version="4.2.2",
 )
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
@@ -48,6 +49,27 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Compress JSON responses (~70-80% smaller payloads over Render Free)
+app.add_middleware(GZipMiddleware, minimum_size=500)
+
+
+@app.middleware("http")
+async def add_cache_control_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.method == "GET" and response.status_code == 200:
+        path = request.url.path
+        if path in ("/api/home", "/api/vietnam/discovery"):
+            response.headers["Cache-Control"] = "public, max-age=600, stale-while-revalidate=1800"
+        elif path == "/api/artists/explore":
+            response.headers["Cache-Control"] = "public, max-age=1800, stale-while-revalidate=3600"
+        elif path.startswith(("/api/artist/", "/api/album/", "/api/playlist/")):
+            response.headers["Cache-Control"] = "public, max-age=900, stale-while-revalidate=1800"
+        elif path == "/api/lyrics":
+            response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
+        elif path in ("/api/search", "/api/suggestions"):
+            response.headers["Cache-Control"] = "public, max-age=180"
+    return response
 
 ytm = YTMusic(location=DEFAULT_COUNTRY)
 
@@ -93,11 +115,11 @@ class HybridCache:
         return "redis" if self.redis_client else "memory"
 
 
-home_cache = HybridCache("home", maxsize=32, ttl=1800)        # 30 min
-vn_cache = HybridCache("vn", maxsize=16, ttl=1800)            # 30 min
-search_cache = HybridCache("search", maxsize=300, ttl=600)    # 10 min
-detail_cache = HybridCache("detail", maxsize=300, ttl=3600)   # 1 hour
-lyrics_cache = HybridCache("lyrics", maxsize=500, ttl=86400)  # 24 hours
+home_cache = HybridCache("home", maxsize=16, ttl=1800)        # 30 min
+vn_cache = HybridCache("vn", maxsize=8, ttl=1800)             # 30 min
+search_cache = HybridCache("search", maxsize=160, ttl=600)    # 10 min
+detail_cache = HybridCache("detail", maxsize=140, ttl=3600)   # 1 hour
+lyrics_cache = HybridCache("lyrics", maxsize=300, ttl=86400)  # 24 hours
 
 
 GOOGLE_IMG_HOSTS = (
@@ -184,7 +206,7 @@ def safe_search(query: str, filter_type: str = "songs", limit: int = 12) -> List
 def health_check():
     return {
         "status": "ok",
-        "version": "4.2.1",
+        "version": "4.2.2",
         "provider": "ytmusicapi",
         "ytmusicapiVersion": getattr(ytmusicapi, "__version__", "unknown"),
         "cache": home_cache.backend_name,

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Sparkles, Flame, Disc, Radio, Music2 } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Sparkles, Flame, Disc, Radio, Music2, RefreshCw } from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
@@ -9,7 +9,7 @@ import TrackRow from '../components/TrackRow';
 
 function SectionRow({ title, icon: Icon, children }) {
   return (
-    <section className="space-y-3.5">
+    <section className="space-y-3.5 cv-auto">
       <div className="flex items-center gap-2.5">
         {Icon && (
           <div className="w-7 h-7 rounded-xl bg-violet-500/15 border border-violet-400/20 flex items-center justify-center">
@@ -24,20 +24,62 @@ function SectionRow({ title, icon: Icon, children }) {
 }
 
 export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // Instant synchronous hydration from localStorage (zero wait when reopening app!)
+  const [data, setData] = useState(() => {
+    const cached = musicProvider.getCachedHome();
+    return cached?.data ? { ...cached.data, fromCache: true, cachedAt: cached.ts } : null;
+  });
+  const [loading, setLoading] = useState(() => !musicProvider.getCachedHome()?.data);
+  const [refreshing, setRefreshing] = useState(false);
+
   const playTrack = usePlayerStore((s) => s.playTrack);
   const history = useLibraryStore((s) => s.history);
 
+  const loadHome = useCallback(async (forceRefresh = false) => {
+    const cached = musicProvider.getCachedHome();
+    if (!forceRefresh && cached?.isFresh && cached.data?.mode === 'ytmusic') {
+      setData({ ...cached.data, fromCache: true, cachedAt: cached.ts });
+      setLoading(false);
+      return;
+    }
+
+    if (forceRefresh || cached?.data) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+
+    const res = await musicProvider.getHome({ forceRefresh });
+    setData(res);
+    setLoading(false);
+    setRefreshing(false);
+  }, []);
+
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    musicProvider.getHome().then((res) => {
+    const cached = musicProvider.getCachedHome();
+    if (cached?.isFresh && cached.data?.mode === 'ytmusic') {
+      setData({ ...cached.data, fromCache: true, cachedAt: cached.ts });
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    if (cached?.data) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+
+    musicProvider.getHome({ forceRefresh: false }).then((res) => {
       if (active) {
         setData(res);
         setLoading(false);
+        setRefreshing(false);
       }
     });
+
     return () => {
       active = false;
     };
@@ -55,11 +97,23 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
             Khám phá nhạc Việt Nam, Remix & DJ, Album và bảng xếp hạng mới nhất.
           </p>
         </div>
-        {data?.mode === 'fallback' && (
-          <div className="text-xs px-3.5 py-1.5 rounded-full bg-amber-500/12 text-amber-300 border border-amber-400/20 backdrop-blur-md">
-            Chế độ dự phòng (Audius) — Kiểm tra Backend Python trong Settings
-          </div>
-        )}
+
+        <div className="flex items-center gap-2">
+          {data?.mode === 'fallback' && (
+            <div className="text-xs px-3.5 py-1.5 rounded-full bg-amber-500/12 text-amber-300 border border-amber-400/20">
+              Chế độ dự phòng (Audius)
+            </div>
+          )}
+          <button
+            onClick={() => loadHome(true)}
+            disabled={refreshing || loading}
+            className="px-3.5 py-2 rounded-full liquid-btn-ghost text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+            title="Tải dữ liệu mới nhất từ máy chủ"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#C4B5FD] ${refreshing ? 'animate-spin' : ''}`} />
+            <span>{refreshing ? 'Đang làm mới...' : 'Làm mới'}</span>
+          </button>
+        </div>
       </div>
 
       {history.length > 0 && (

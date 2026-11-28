@@ -1,17 +1,50 @@
 import React, { useEffect, useState } from 'react';
-import { Server, CheckCircle2, AlertCircle, Trash2, RefreshCw, Smartphone, ChevronDown } from 'lucide-react';
+import {
+  Server,
+  CheckCircle2,
+  AlertCircle,
+  Trash2,
+  RefreshCw,
+  Smartphone,
+  ChevronDown,
+  Zap,
+  Database,
+} from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { useLibraryStore } from '../stores/useLibraryStore';
+
+const PERF_OPTIONS = [
+  {
+    id: 'balanced',
+    title: 'Tối ưu thông minh (Khuyên dùng)',
+    desc: 'Giữ kính mờ Liquid Glass trên thanh nổi & khung chính, tắt blur thừa trên thẻ con để cuộn mượt 60 FPS.',
+  },
+  {
+    id: 'smooth',
+    title: 'Siêu mượt (Tiết kiệm GPU tối đa)',
+    desc: 'Tắt toàn bộ hiệu ứng kính mờ & chuyển động nặng, tối ưu cao nhất cho laptop văn phòng hoặc tiết kiệm pin.',
+  },
+  {
+    id: 'ultra',
+    title: 'Đầy đủ hiệu ứng',
+    desc: 'Bật toàn bộ lớp kính mờ đậm và quầng sáng chuyển động nền cho máy cấu hình mạnh.',
+  },
+];
 
 export default function SettingsPage() {
   const [apiBase, setApiBase] = useState(musicProvider.apiBase);
   const [region, setRegion] = useState(musicProvider.region);
   const [status, setStatus] = useState(null);
   const [updateMsg, setUpdateMsg] = useState('');
+  const [perfMode, setPerfMode] = useState(
+    () => localStorage.getItem('aurora_perf_mode') || 'balanced'
+  );
+  const [cacheStats, setCacheStats] = useState(() => musicProvider.getCacheStats());
+  const [cacheNotice, setCacheNotice] = useState('');
   const clearAllData = useLibraryStore((s) => s.clearAllData);
 
   const isWindowsDesktop = Boolean(window.auroraDesktop);
-  const appVersion = window.auroraDesktop?.appVersion || '4.1.0';
+  const appVersion = window.auroraDesktop?.appVersion || '4.2.2';
 
   useEffect(() => {
     if (!window.auroraDesktop?.onUpdateStatus) return;
@@ -19,6 +52,19 @@ export default function SettingsPage() {
       setUpdateMsg(info?.message || '');
     });
   }, []);
+
+  const handlePerfSelect = (mode) => {
+    setPerfMode(mode);
+    localStorage.setItem('aurora_perf_mode', mode);
+    document.documentElement.dataset.perf = mode;
+    window.dispatchEvent(new CustomEvent('aurora-perf-change', { detail: mode }));
+  };
+
+  const handleClearApiCache = () => {
+    musicProvider.clearClientCache();
+    setCacheStats(musicProvider.getCacheStats());
+    setCacheNotice('Đã xóa bộ nhớ đệm Trang chủ & Nghệ sĩ. Lần mở tiếp theo sẽ tải dữ liệu mới từ máy chủ.');
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -50,8 +96,65 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Cài đặt hệ thống</h1>
         <p className="text-sm text-[#8E93A8] mt-1">
-          Cấu hình Backend 24/7 (ytmusicapi + Redis), khu vực nhạc và cập nhật ứng dụng.
+          Cấu hình Backend 24/7, chế độ mượt giảm tải GPU và bộ nhớ đệm trình duyệt.
         </p>
+      </div>
+
+      {/* Performance & Browser Cache Card */}
+      <div className="p-6 rounded-3xl liquid-glass space-y-5">
+        <div className="flex items-center gap-2.5 font-semibold text-white">
+          <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center">
+            <Zap className="w-4 h-4 text-emerald-300" />
+          </div>
+          Hiệu năng đồ họa & Bộ nhớ đệm (Giảm lag)
+        </div>
+
+        <div className="space-y-2">
+          <label className="text-xs font-medium text-[#9CA1B4]">Chế độ hiển thị Liquid Glass</label>
+          <div className="grid grid-cols-1 gap-2">
+            {PERF_OPTIONS.map((opt) => {
+              const active = perfMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handlePerfSelect(opt.id)}
+                  className={`text-left p-3.5 rounded-2xl border transition-all ${
+                    active
+                      ? 'liquid-pill-active'
+                      : 'bg-black/25 border-white/[0.08] hover:border-white/20 text-[#D2D6E6]'
+                  }`}
+                >
+                  <div className="text-xs font-semibold text-white">{opt.title}</div>
+                  <div className="text-[11px] text-[#9CA1B4] mt-0.5 leading-relaxed">{opt.desc}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-[#9CA1B4]">
+            <Database className="w-4 h-4 text-[#C4B5FD] flex-shrink-0" />
+            <span>
+              Bộ nhớ đệm trình duyệt:{' '}
+              <strong className="text-white">{cacheStats.entries} mục</strong> ({cacheStats.kb} KB)
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleClearApiCache}
+            className="px-3.5 py-2 rounded-xl liquid-btn-ghost text-xs font-medium inline-flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Xóa bộ nhớ đệm API
+          </button>
+        </div>
+
+        {cacheNotice && (
+          <div className="p-3 rounded-2xl bg-violet-500/12 border border-violet-400/25 text-xs text-[#C4B5FD]">
+            {cacheNotice}
+          </div>
+        )}
       </div>
 
       <form onSubmit={handleSave} className="p-6 rounded-3xl liquid-glass space-y-5">
@@ -107,7 +210,11 @@ export default function SettingsPage() {
                 : 'bg-white/[0.05] border-white/10 text-white'
             }`}
           >
-            {status.type === 'ok' ? <CheckCircle2 className="w-4 h-4 flex-shrink-0" /> : <AlertCircle className="w-4 h-4 flex-shrink-0" />}
+            {status.type === 'ok' ? (
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            )}
             <span>{status.text}</span>
           </div>
         )}

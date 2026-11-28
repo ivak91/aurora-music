@@ -28,7 +28,20 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
       return;
     }
     let active = true;
-    setLoading(true);
+    const cached = musicProvider.getCachedDetail(detail.type, detail.id);
+    if (cached?.data) {
+      setData(cached.data);
+      setLoading(false);
+      if (cached.isFresh) {
+        return () => {
+          active = false;
+        };
+      }
+    } else {
+      setData(null);
+      setLoading(true);
+    }
+
     const fetcher =
       detail.type === 'artist'
         ? musicProvider.getArtist(detail.id)

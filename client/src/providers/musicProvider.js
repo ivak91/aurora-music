@@ -1,5 +1,16 @@
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
+const CACHE_PREFIX = 'aurora_cache_v1_';
+const HOME_FRESH_MS = 25 * 60 * 1000;          // 25 min fresh without hitting Render
+const HOME_STALE_MS = 24 * 60 * 60 * 1000;     // 24h stale fallback if Render is sleeping
+const ARTISTS_FRESH_MS = 60 * 60 * 1000;       // 60 min fresh
+const ARTISTS_STALE_MS = 48 * 60 * 60 * 1000;  // 48h stale fallback
+const DETAIL_FRESH_MS = 30 * 60 * 1000;        // 30 min fresh
+const DETAIL_STALE_MS = 24 * 60 * 60 * 1000;   // 24h stale fallback
+const SESSION_CACHE_MS = 10 * 60 * 1000;       // 10 min in-memory cache for search/suggestions
+const LYRICS_CACHE_MS = 60 * 60 * 1000;        // 60 min in-memory cache for lyrics
+const MAX_DETAIL_ENTRIES = 18;
+
 class MusicProvider {
   constructor() {
     const saved = (localStorage.getItem('aurora_api_base') || '').trim();
@@ -8,12 +19,21 @@ class MusicProvider {
     this.region = localStorage.getItem('aurora_region') || 'VN';
     this.backendOnline = false;
     this.audiusHost = null;
+
+    // Deduplicate concurrent identical requests & keep fast session caches in RAM
+    this.pendingRequests = new Map();
+    this.memCache = new Map();
   }
 
   setApiBase(url) {
     const clean = (url || DEFAULT_API_BASE).replace(/\/+$/, '');
-    this.apiBase = clean;
-    localStorage.setItem('aurora_api_base', clean);
+    if (clean !== this.apiBase) {
+      this.apiBase = clean;
+      localStorage.setItem('aurora_api_base', clean);
+      this.clearClientCache();
+    } else {
+      localStorage.setItem('aurora_api_base', clean);
+    }
   }
 
   setRegion(region) {
@@ -21,10 +41,143 @@ class MusicProvider {
     localStorage.setItem('aurora_region', this.region);
   }
 
+  // =========================================================================
+  // Persistent localStorage Cache Engine (Quota-safe & Stale-While-Revalidate)
+  // =========================================================================
+  readStorage(key, freshMs, staleMs) {
+    try {
+      const raw = localStorage.getItem(`${CACHE_PREFIX}${key}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.ts !== 'number' || !('data' in parsed)) return null;
+      const age = Date.now() - parsed.ts;
+      if (age > staleMs) {
+        localStorage.removeItem(`${CACHE_PREFIX}${key}`);
+        return null;
+      }
+      return {
+        data: parsed.data,
+        ts: parsed.ts,
+        isFresh: age <= freshMs,
+        ageMs: age,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  pruneOldDetailCaches(keepCount = MAX_DETAIL_ENTRIES) {
+    try {
+      const detailEntries = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(`${CACHE_PREFIX}detail_`)) {
+          try {
+            const parsed = JSON.parse(localStorage.getItem(k) || '{}');
+            detailEntries.push({ key: k, ts: parsed.ts || 0 });
+          } catch {
+            detailEntries.push({ key: k, ts: 0 });
+          }
+        }
+      }
+      if (detailEntries.length > keepCount) {
+        detailEntries.sort((a, b) => a.ts - b.ts);
+        const removeCount = detailEntries.length - keepCount;
+        for (let i = 0; i < removeCount; i++) {
+          localStorage.removeItem(detailEntries[i].key);
+        }
+      }
+    } catch {}
+  }
+
+  writeStorage(key, data) {
+    const fullKey = `${CACHE_PREFIX}${key}`;
+    const payload = JSON.stringify({ ts: Date.now(), data });
+    try {
+      if (key.startsWith('detail_')) {
+        this.pruneOldDetailCaches(MAX_DETAIL_ENTRIES - 1);
+      }
+      localStorage.setItem(fullKey, payload);
+    } catch {
+      // Handle QuotaExceededError cleanly by evicting cached detail entries first
+      try {
+        this.pruneOldDetailCaches(4);
+        localStorage.setItem(fullKey, payload);
+      } catch {
+        // If still full, skip storing without breaking playback
+      }
+    }
+  }
+
+  readMem(key, ttlMs) {
+    const entry = this.memCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.ts > ttlMs) {
+      this.memCache.delete(key);
+      return null;
+    }
+    return entry.data;
+  }
+
+  writeMem(key, data, maxEntries = 80) {
+    if (this.memCache.size >= maxEntries) {
+      const firstKey = this.memCache.keys().next().value;
+      if (firstKey) this.memCache.delete(firstKey);
+    }
+    this.memCache.set(key, { ts: Date.now(), data });
+  }
+
+  dedupeFetch(key, fetcher) {
+    if (this.pendingRequests.has(key)) {
+      return this.pendingRequests.get(key);
+    }
+    const promise = Promise.resolve()
+      .then(fetcher)
+      .finally(() => {
+        this.pendingRequests.delete(key);
+      });
+    this.pendingRequests.set(key, promise);
+    return promise;
+  }
+
+  clearClientCache() {
+    this.memCache.clear();
+    try {
+      const toDelete = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(CACHE_PREFIX)) toDelete.push(k);
+      }
+      toDelete.forEach((k) => localStorage.removeItem(k));
+    } catch {}
+  }
+
+  getCacheStats() {
+    let entries = 0;
+    let bytes = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(CACHE_PREFIX)) {
+          entries += 1;
+          const v = localStorage.getItem(k) || '';
+          bytes += (k.length + v.length) * 2;
+        }
+      }
+    } catch {}
+    return {
+      entries,
+      kb: Math.round(bytes / 1024),
+    };
+  }
+
+  // =========================================================================
+  // Network Helpers
+  // =========================================================================
   async checkBackend() {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
+      const timer = setTimeout(() => controller.abort(), 5000);
       const res = await fetch(`${this.apiBase}/api/health`, { signal: controller.signal });
       clearTimeout(timer);
       if (res.ok) {
@@ -68,113 +221,183 @@ class MusicProvider {
     };
   }
 
-  async fetchJson(path) {
-    const res = await fetch(`${this.apiBase}${path}`);
-    if (!res.ok) throw new Error(`API ${res.status}`);
-    this.backendOnline = true;
-    return res.json();
-  }
-
-  async getHome() {
-    const [homeRes, vnRes] = await Promise.allSettled([
-      this.fetchJson(`/api/home?country=${encodeURIComponent(this.region)}`),
-      this.fetchJson('/api/vietnam/discovery'),
-    ]);
-
-    if (homeRes.status === 'fulfilled' || vnRes.status === 'fulfilled') {
-      return {
-        mode: 'ytmusic',
-        home: homeRes.status === 'fulfilled' ? homeRes.value : { trending: [], popularArtists: [], sections: [] },
-        vietnam: vnRes.status === 'fulfilled' ? vnRes.value : null,
-      };
-    }
-
-    this.backendOnline = false;
-    const host = await this.getAudiusHost();
+  async fetchJson(path, timeoutMs = 18000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(`${host}/v1/tracks/trending?app_name=AuroraMusic&limit=16`);
-      const json = await res.json();
-      const tracks = (json?.data || []).map((t) => this.mapAudiusTrack(host, t));
-      return {
-        mode: 'fallback',
-        home: { trending: tracks, popularArtists: [], sections: [] },
-        vietnam: null,
-      };
-    } catch {
-      return { mode: 'offline', home: { trending: [], popularArtists: [], sections: [] }, vietnam: null };
+      const res = await fetch(`${this.apiBase}${path}`, { signal: controller.signal });
+      if (!res.ok) throw new Error(`API ${res.status}`);
+      this.backendOnline = true;
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  async getArtistsExplore(category = 'all') {
-    try {
-      return await this.fetchJson(`/api/artists/explore?category=${encodeURIComponent(category)}`);
-    } catch {
-      // Audius fallback so the Artists tab always stays populated
+  // =========================================================================
+  // Home Discovery (Instant localStorage SWR + Render Cold-Start Shield)
+  // =========================================================================
+  getCachedHome() {
+    const key = `home_${this.region}`;
+    return this.readStorage(key, HOME_FRESH_MS, HOME_STALE_MS);
+  }
+
+  async getHome({ forceRefresh = false } = {}) {
+    const cacheKey = `home_${this.region}`;
+    const cached = this.readStorage(cacheKey, HOME_FRESH_MS, HOME_STALE_MS);
+
+    if (!forceRefresh && cached?.isFresh && cached.data?.mode === 'ytmusic') {
+      return { ...cached.data, fromCache: true, cachedAt: cached.ts };
+    }
+
+    return this.dedupeFetch(`req_${cacheKey}_${forceRefresh ? '1' : '0'}`, async () => {
+      const [homeRes, vnRes] = await Promise.allSettled([
+        this.fetchJson(`/api/home?country=${encodeURIComponent(this.region)}`),
+        this.fetchJson('/api/vietnam/discovery'),
+      ]);
+
+      if (homeRes.status === 'fulfilled' || vnRes.status === 'fulfilled') {
+        const payload = {
+          mode: 'ytmusic',
+          home: homeRes.status === 'fulfilled'
+            ? homeRes.value
+            : cached?.data?.home || { trending: [], popularArtists: [], sections: [] },
+          vietnam: vnRes.status === 'fulfilled' ? vnRes.value : cached?.data?.vietnam || null,
+        };
+        this.writeStorage(cacheKey, payload);
+        return { ...payload, fromCache: false, cachedAt: Date.now() };
+      }
+
+      // If Render is temporarily sleeping/unreachable, prefer showing cached YouTube Music data!
+      if (cached?.data?.mode === 'ytmusic') {
+        return { ...cached.data, fromCache: true, staleFallback: true, cachedAt: cached.ts };
+      }
+
+      this.backendOnline = false;
       const host = await this.getAudiusHost();
       try {
-        const res = await fetch(`${host}/v1/tracks/trending?app_name=AuroraMusic&limit=30`);
+        const res = await fetch(`${host}/v1/tracks/trending?app_name=AuroraMusic&limit=16`);
         const json = await res.json();
-        const seen = new Set();
-        const artists = [];
-        for (const t of json?.data || []) {
-          const u = t.user;
-          if (!u?.id || seen.has(u.id)) continue;
-          seen.add(u.id);
-          artists.push({
+        const tracks = (json?.data || []).map((t) => this.mapAudiusTrack(host, t));
+        return {
+          mode: 'fallback',
+          home: { trending: tracks, popularArtists: [], sections: [] },
+          vietnam: null,
+          fromCache: false,
+        };
+      } catch {
+        return { mode: 'offline', home: { trending: [], popularArtists: [], sections: [] }, vietnam: null };
+      }
+    });
+  }
+
+  // =========================================================================
+  // Global Artists Explore (Instant Tab Switching via localStorage)
+  // =========================================================================
+  getCachedArtistsExplore(category = 'all') {
+    return this.readStorage(`artists_${category}`, ARTISTS_FRESH_MS, ARTISTS_STALE_MS);
+  }
+
+  async getArtistsExplore(category = 'all', { forceRefresh = false } = {}) {
+    const cacheKey = `artists_${category}`;
+    const cached = this.readStorage(cacheKey, ARTISTS_FRESH_MS, ARTISTS_STALE_MS);
+
+    if (!forceRefresh && cached?.isFresh && cached.data?.artists?.length) {
+      return { ...cached.data, fromCache: true, cachedAt: cached.ts };
+    }
+
+    return this.dedupeFetch(`req_${cacheKey}_${forceRefresh ? '1' : '0'}`, async () => {
+      try {
+        const fresh = await this.fetchJson(`/api/artists/explore?category=${encodeURIComponent(category)}`);
+        if (fresh?.artists?.length) {
+          this.writeStorage(cacheKey, fresh);
+        }
+        return { ...fresh, fromCache: false, cachedAt: Date.now() };
+      } catch {
+        // Keep stale cached artists if Render is waking up
+        if (cached?.data?.artists?.length) {
+          return { ...cached.data, fromCache: true, staleFallback: true, cachedAt: cached.ts };
+        }
+
+        // Audius fallback only when there is no cache at all
+        const host = await this.getAudiusHost();
+        try {
+          const res = await fetch(`${host}/v1/tracks/trending?app_name=AuroraMusic&limit=30`);
+          const json = await res.json();
+          const seen = new Set();
+          const artists = [];
+          for (const t of json?.data || []) {
+            const u = t.user;
+            if (!u?.id || seen.has(u.id)) continue;
+            seen.add(u.id);
+            artists.push({
+              id: `audius_artist_${u.id}`,
+              name: u.name || u.handle || 'Artist',
+              subscribers: `${(u.follower_count || 0).toLocaleString()} followers`,
+              category: 'Audius Global',
+              thumbnail:
+                u.profile_picture?.['1000x1000'] ||
+                u.profile_picture?.['480x480'] ||
+                u.profile_picture?.['150x150'] ||
+                t.artwork?.['1000x1000'] ||
+                t.artwork?.['480x480'] ||
+                '',
+              type: 'artist',
+            });
+          }
+          return { category, label: 'Nghệ sĩ Quốc tế (Dự phòng)', artists: artists.slice(0, 16) };
+        } catch {
+          return { category, label: 'Nghệ sĩ', artists: [] };
+        }
+      }
+    });
+  }
+
+  // =========================================================================
+  // Search & Suggestions (Session RAM Cache to reduce Render load)
+  // =========================================================================
+  async search(query, filter = 'songs') {
+    const cleanQ = query?.trim();
+    if (!cleanQ) return [];
+    const memKey = `search:${filter}:${cleanQ.toLowerCase()}`;
+    const hit = this.readMem(memKey, SESSION_CACHE_MS);
+    if (hit) return hit;
+
+    return this.dedupeFetch(memKey, async () => {
+      try {
+        const data = await this.fetchJson(
+          `/api/search?q=${encodeURIComponent(cleanQ)}&filter=${encodeURIComponent(filter)}&limit=20`
+        );
+        const items = data.items || [];
+        if (items.length) this.writeMem(memKey, items);
+        return items;
+      } catch {
+        this.backendOnline = false;
+        const host = await this.getAudiusHost();
+        if (filter === 'artists') {
+          const res = await fetch(
+            `${host}/v1/users/search?query=${encodeURIComponent(cleanQ)}&app_name=AuroraMusic&limit=16`
+          );
+          const json = await res.json();
+          return (json?.data || []).map((u) => ({
             id: `audius_artist_${u.id}`,
             name: u.name || u.handle || 'Artist',
             subscribers: `${(u.follower_count || 0).toLocaleString()} followers`,
-            category: 'Audius Global',
             thumbnail:
               u.profile_picture?.['1000x1000'] ||
               u.profile_picture?.['480x480'] ||
               u.profile_picture?.['150x150'] ||
-              t.artwork?.['1000x1000'] ||
-              t.artwork?.['480x480'] ||
               '',
             type: 'artist',
-          });
+          }));
         }
-        return { category, label: 'Nghệ sĩ Quốc tế (Dự phòng)', artists: artists.slice(0, 16) };
-      } catch {
-        return { category, label: 'Nghệ sĩ', artists: [] };
-      }
-    }
-  }
-
-  async search(query, filter = 'songs') {
-    if (!query?.trim()) return [];
-    try {
-      const data = await this.fetchJson(
-        `/api/search?q=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}&limit=20`
-      );
-      return data.items || [];
-    } catch {
-      this.backendOnline = false;
-      const host = await this.getAudiusHost();
-      if (filter === 'artists') {
         const res = await fetch(
-          `${host}/v1/users/search?query=${encodeURIComponent(query)}&app_name=AuroraMusic&limit=16`
+          `${host}/v1/tracks/search?query=${encodeURIComponent(cleanQ)}&app_name=AuroraMusic&limit=20`
         );
         const json = await res.json();
-        return (json?.data || []).map((u) => ({
-          id: `audius_artist_${u.id}`,
-          name: u.name || u.handle || 'Artist',
-          subscribers: `${(u.follower_count || 0).toLocaleString()} followers`,
-          thumbnail:
-            u.profile_picture?.['1000x1000'] ||
-            u.profile_picture?.['480x480'] ||
-            u.profile_picture?.['150x150'] ||
-            '',
-          type: 'artist',
-        }));
+        return (json?.data || []).map((t) => this.mapAudiusTrack(host, t));
       }
-      const res = await fetch(
-        `${host}/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=AuroraMusic&limit=20`
-      );
-      const json = await res.json();
-      return (json?.data || []).map((t) => this.mapAudiusTrack(host, t));
-    }
+    });
   }
 
   async findArtistByName(name) {
@@ -186,10 +409,16 @@ class MusicProvider {
   }
 
   async getSuggestions(query) {
-    if (!query?.trim()) return [];
+    const cleanQ = query?.trim();
+    if (!cleanQ) return [];
+    const memKey = `sugg:${cleanQ.toLowerCase()}`;
+    const hit = this.readMem(memKey, SESSION_CACHE_MS);
+    if (hit) return hit;
     try {
-      const data = await this.fetchJson(`/api/suggestions?q=${encodeURIComponent(query)}`);
-      return data.suggestions || [];
+      const data = await this.fetchJson(`/api/suggestions?q=${encodeURIComponent(cleanQ)}`, 6000);
+      const suggestions = data.suggestions || [];
+      this.writeMem(memKey, suggestions);
+      return suggestions;
     } catch {
       return [];
     }
@@ -197,12 +426,43 @@ class MusicProvider {
 
   async getUpNext(videoId) {
     if (!videoId) return [];
+    const memKey = `upnext:${videoId}`;
+    const hit = this.readMem(memKey, SESSION_CACHE_MS);
+    if (hit) return hit;
     try {
       const data = await this.fetchJson(`/api/watch/${encodeURIComponent(videoId)}`);
-      return data.tracks || [];
+      const tracks = data.tracks || [];
+      if (tracks.length) this.writeMem(memKey, tracks);
+      return tracks;
     } catch {
       return [];
     }
+  }
+
+  // =========================================================================
+  // Artist / Album / Playlist Detail Caching
+  // =========================================================================
+  getCachedDetail(type, id) {
+    if (!type || !id) return null;
+    return this.readStorage(`detail_${type}_${id}`, DETAIL_FRESH_MS, DETAIL_STALE_MS);
+  }
+
+  async getDetailWithCache(type, id, fetcher) {
+    const cacheKey = `detail_${type}_${id}`;
+    const cached = this.readStorage(cacheKey, DETAIL_FRESH_MS, DETAIL_STALE_MS);
+    if (cached?.isFresh && cached.data) {
+      return cached.data;
+    }
+    return this.dedupeFetch(`req_${cacheKey}`, async () => {
+      try {
+        const fresh = await fetcher();
+        if (fresh) this.writeStorage(cacheKey, fresh);
+        return fresh;
+      } catch (err) {
+        if (cached?.data) return cached.data;
+        throw err;
+      }
+    });
   }
 
   async getArtist(id) {
@@ -233,17 +493,26 @@ class MusicProvider {
         relatedArtists: [],
       };
     }
-    return this.fetchJson(`/api/artist/${encodeURIComponent(id)}`);
+    return this.getDetailWithCache('artist', id, () =>
+      this.fetchJson(`/api/artist/${encodeURIComponent(id)}`)
+    );
   }
 
   async getAlbum(id) {
-    return this.fetchJson(`/api/album/${encodeURIComponent(id)}`);
+    return this.getDetailWithCache('album', id, () =>
+      this.fetchJson(`/api/album/${encodeURIComponent(id)}`)
+    );
   }
 
   async getPlaylist(id) {
-    return this.fetchJson(`/api/playlist/${encodeURIComponent(id)}`);
+    return this.getDetailWithCache('playlist', id, () =>
+      this.fetchJson(`/api/playlist/${encodeURIComponent(id)}`)
+    );
   }
 
+  // =========================================================================
+  // Smart Lyrics with RAM Session Cache
+  // =========================================================================
   cleanLyricsQuery(rawTitle, rawArtist) {
     const cleanTitle = (rawTitle || '')
       .replace(/[(\[{][^)\]}]*(official|mv|m\/v|video|audio|lyric|lyrics|visualizer|prod\.|feat\.|ft\.|remix|live|speed\s*up|slowed|tik\s*tok|vinahouse)[^)\]}]*[)\]}]/gi, '')
@@ -260,41 +529,52 @@ class MusicProvider {
 
   async getLyrics(track) {
     if (!track) return { found: false };
-    try {
-      const params = new URLSearchParams({
-        title: track.title || '',
-        artist: track.artist || '',
-      });
-      if (track.videoId) params.set('video_id', track.videoId);
-      if (track.durationSeconds) params.set('duration', String(track.durationSeconds));
-      const backendResult = await this.fetchJson(`/api/lyrics?${params.toString()}`);
-      if (backendResult?.found) return backendResult;
-    } catch {
-      // Fall through to direct LRCLIB fallback below
-    }
+    const memKey = `lyrics:${track.id || track.videoId || track.title}`;
+    const hit = this.readMem(memKey, LYRICS_CACHE_MS);
+    if (hit) return hit;
 
-    try {
-      const { cleanTitle, cleanArtist } = this.cleanLyricsQuery(track.title, track.artist);
-      const queries = cleanArtist ? [`${cleanTitle} ${cleanArtist}`, cleanTitle] : [cleanTitle];
-      for (const q of queries) {
-        if (!q.trim()) continue;
-        const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
-        if (!res.ok) continue;
-        const list = await res.json();
-        if (list?.length) {
-          const best = list.find((m) => m.syncedLyrics) || list.find((m) => m.plainLyrics);
-          if (best) {
-            return {
-              found: true,
-              syncedLyrics: best.syncedLyrics || null,
-              plainLyrics: best.plainLyrics || null,
-              source: 'LRCLIB',
-            };
+    return this.dedupeFetch(memKey, async () => {
+      try {
+        const params = new URLSearchParams({
+          title: track.title || '',
+          artist: track.artist || '',
+        });
+        if (track.videoId) params.set('video_id', track.videoId);
+        if (track.durationSeconds) params.set('duration', String(track.durationSeconds));
+        const backendResult = await this.fetchJson(`/api/lyrics?${params.toString()}`, 10000);
+        if (backendResult?.found) {
+          this.writeMem(memKey, backendResult);
+          return backendResult;
+        }
+      } catch {
+        // Fall through to direct LRCLIB fallback below
+      }
+
+      try {
+        const { cleanTitle, cleanArtist } = this.cleanLyricsQuery(track.title, track.artist);
+        const queries = cleanArtist ? [`${cleanTitle} ${cleanArtist}`, cleanTitle] : [cleanTitle];
+        for (const q of queries) {
+          if (!q.trim()) continue;
+          const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
+          if (!res.ok) continue;
+          const list = await res.json();
+          if (list?.length) {
+            const best = list.find((m) => m.syncedLyrics) || list.find((m) => m.plainLyrics);
+            if (best) {
+              const found = {
+                found: true,
+                syncedLyrics: best.syncedLyrics || null,
+                plainLyrics: best.plainLyrics || null,
+                source: 'LRCLIB',
+              };
+              this.writeMem(memKey, found);
+              return found;
+            }
           }
         }
-      }
-    } catch {}
-    return { found: false };
+      } catch {}
+      return { found: false };
+    });
   }
 }
 

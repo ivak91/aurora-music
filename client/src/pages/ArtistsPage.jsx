@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Users, Search as SearchIcon, X, Globe2, Sparkles, Heart } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Users, Search as SearchIcon, X, Globe2, Sparkles, Heart, RefreshCw } from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import MediaCard from '../components/MediaCard';
@@ -28,9 +28,12 @@ const QUICK_ARTISTS = [
 
 export default function ArtistsPage({ onOpenDetail }) {
   const [category, setCategory] = useState('all');
-  const [artists, setArtists] = useState([]);
-  const [sectionLabel, setSectionLabel] = useState('Nghệ sĩ Toàn cầu');
-  const [loading, setLoading] = useState(true);
+  const [artists, setArtists] = useState(() => musicProvider.getCachedArtistsExplore('all')?.data?.artists || []);
+  const [sectionLabel, setSectionLabel] = useState(
+    () => musicProvider.getCachedArtistsExplore('all')?.data?.label || 'Nghệ sĩ Toàn cầu'
+  );
+  const [loading, setLoading] = useState(() => !musicProvider.getCachedArtistsExplore('all')?.data?.artists?.length);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -38,15 +41,52 @@ export default function ArtistsPage({ onOpenDetail }) {
 
   const followedArtists = useLibraryStore((s) => s.followedArtists);
 
-  // Load curated category artists
+  const loadCategory = useCallback(async (cat, forceRefresh = false) => {
+    const cached = musicProvider.getCachedArtistsExplore(cat);
+    if (!forceRefresh && cached?.data?.artists?.length) {
+      setArtists(cached.data.artists);
+      setSectionLabel(cached.data.label || 'Nghệ sĩ');
+      setLoading(false);
+      if (cached.isFresh) return;
+      setRefreshing(true);
+    } else if (forceRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+
+    const res = await musicProvider.getArtistsExplore(cat, { forceRefresh });
+    setArtists(res?.artists || []);
+    setSectionLabel(res?.label || 'Nghệ sĩ');
+    setLoading(false);
+    setRefreshing(false);
+  }, []);
+
+  // Load curated category artists with instant localStorage hydration
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    musicProvider.getArtistsExplore(category).then((res) => {
+    const cached = musicProvider.getCachedArtistsExplore(category);
+    if (cached?.data?.artists?.length) {
+      setArtists(cached.data.artists);
+      setSectionLabel(cached.data.label || 'Nghệ sĩ');
+      setLoading(false);
+      if (cached.isFresh) {
+        setRefreshing(false);
+        return () => {
+          active = false;
+        };
+      }
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+
+    musicProvider.getArtistsExplore(category, { forceRefresh: false }).then((res) => {
       if (active) {
         setArtists(res?.artists || []);
         setSectionLabel(res?.label || 'Nghệ sĩ');
         setLoading(false);
+        setRefreshing(false);
       }
     });
     return () => {
@@ -84,6 +124,18 @@ export default function ArtistsPage({ onOpenDetail }) {
             Tìm và nghe toàn bộ bài hát, album, đĩa đơn của nghệ sĩ US-UK, K-Pop, J-Pop, EDM và Việt Nam.
           </p>
         </div>
+
+        {!query.trim() && (
+          <button
+            onClick={() => loadCategory(category, true)}
+            disabled={refreshing || loading}
+            className="px-3.5 py-2 rounded-full liquid-btn-ghost text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+            title="Cập nhật danh sách nghệ sĩ từ máy chủ"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#C4B5FD] ${refreshing ? 'animate-spin' : ''}`} />
+            <span>{refreshing ? 'Đang làm mới...' : 'Làm mới'}</span>
+          </button>
+        )}
       </div>
 
       {/* Instant Artist Search Box */}
@@ -165,7 +217,7 @@ export default function ArtistsPage({ onOpenDetail }) {
         <>
           {/* Followed Artists Quick Row */}
           {followedArtists.length > 0 && (
-            <section className="space-y-3">
+            <section className="space-y-3 cv-auto">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-xl bg-violet-500/15 border border-violet-400/20 flex items-center justify-center">
                   <Heart className="w-4 h-4 text-[#C4B5FD]" />
@@ -201,7 +253,7 @@ export default function ArtistsPage({ onOpenDetail }) {
           </div>
 
           {/* Curated Artists Grid */}
-          <section className="space-y-4">
+          <section className="space-y-4 cv-auto">
             <div className="flex items-center gap-2.5">
               <div className="w-7 h-7 rounded-xl bg-blue-500/15 border border-blue-400/20 flex items-center justify-center">
                 <Sparkles className="w-4 h-4 text-[#93C5FD]" />
