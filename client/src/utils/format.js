@@ -150,7 +150,14 @@ export function parseLrc(lrcText) {
  */
 export function validateSyncedLyrics(
   parsedLines,
-  { trackDuration = 0, lrcDuration = 0, tempoVariant = 'normal' } = {}
+  {
+    trackDuration = 0,
+    lrcDuration = 0,
+    tempoVariant = 'normal',
+    videoLocked = false,
+    introShiftSec = 0,
+    outroTrimSec = 0,
+  } = {}
 ) {
   if (!Array.isArray(parsedLines) || parsedLines.length < 4) {
     return { valid: false, reason: 'too_few_lines' };
@@ -177,22 +184,35 @@ export function validateSyncedLyrics(
 
   const realDur = Number(trackDuration) || 0;
   const metaDur = Number(lrcDuration) || 0;
+  const safeIntro = Math.max(0, Number(introShiftSec) || 0);
+  const safeOutro = Math.max(0, Number(outroTrimSec) || 0);
+  const effectiveMusicDur = Math.max(0, realDur - safeIntro - safeOutro);
 
   if (tempoVariant === 'normal' && realDur >= 40) {
-    // 2. Tighter duration check: reject > 8s mismatch so MV-intro / edited cuts never run 10-15s early or late
-    if (metaDur >= 40 && Math.abs(metaDur - realDur) > 8) {
+    // If lyrics are locked directly to this exact YouTube videoId (SimpMusic), only guard against impossible overflow
+    if (videoLocked) {
+      if (lastTime > realDur + 12) {
+        return { valid: false, reason: 'overflow_duration' };
+      }
+      return { valid: true, reason: 'video_locked' };
+    }
+
+    const compareDur = effectiveMusicDur >= 40 ? effectiveMusicDur : realDur;
+
+    // 2. Reject > 8s mismatch against effective music duration (catches MV cinematic intro/outro mismatches)
+    if (metaDur >= 40 && Math.abs(metaDur - compareDur) > 8) {
       return { valid: false, reason: 'duration_mismatch' };
     }
-    // 3. Reject short-cut / TikTok / speed-up LRC that finishes too early compared to real audio
-    if (realDur >= 60 && lastTime < realDur * 0.55) {
-      return { valid: false, reason: 'short_coverage' };
+    // 3. Catch missing-metadata studio LRC played on long MV (e.g. 3:16 LRC on 5:07 MV -> lastTime < 72% of video)
+    if (compareDur >= 60 && lastTime < compareDur * 0.72) {
+      return { valid: false, reason: 'mv_intro_mismatch' };
     }
-    // 4. Reject LRC whose timestamps run past the actual audio duration (often MV LRC played on Audio track)
-    if (lastTime > realDur + 4) {
+    // 4. Reject LRC whose timestamps run past the actual music duration
+    if (lastTime > compareDur + 6) {
       return { valid: false, reason: 'overflow_duration' };
     }
-    // 5. Reject if singing supposedly only starts after 55% of the song
-    if (firstTime > realDur * 0.55) {
+    // 5. Reject if singing supposedly only starts after 55% of the music
+    if (firstTime > compareDur * 0.55) {
       return { valid: false, reason: 'invalid_start' };
     }
   }

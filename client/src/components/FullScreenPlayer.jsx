@@ -251,50 +251,73 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     : null;
 
   const rawParsedLyrics = useMemo(
-    () => parseLrc(activeCandidate?.syncedLyrics || lyricsData?.syncedLyrics),
-    [activeCandidate?.syncedLyrics, lyricsData?.syncedLyrics]
+    () => parseLrc(activeCandidate?.syncedLyrics || lyricsData?.syncedLyrics || lyricsData?.rawSyncedLyrics),
+    [activeCandidate?.syncedLyrics, lyricsData?.syncedLyrics, lyricsData?.rawSyncedLyrics]
   );
 
-  // Kiểm chứng cuối cùng khi có thời lượng thực của YouTube -> chặn tuyệt đối lời trôi nhanh/chậm sai bản nhạc
+  const activeIntroShiftSec = Number(activeCandidate?.introShiftSec ?? lyricsData?.introShiftSec ?? 0);
+  const activeOutroTrimSec = Number(activeCandidate?.outroTrimSec ?? 0);
+  const isVideoLockedLyrics = Boolean(activeCandidate?.videoLocked ?? lyricsData?.videoLocked);
+  const mvIntroSkipSec = Number(lyricsData?.mvIntroSkipSec || activeIntroShiftSec || 0);
+
+  // Kiểm chứng cuối cùng khi có thời lượng thực của YouTube -> chặn tuyệt đối lời chạy trong khúc mở đầu MV
   const syncCheck = useMemo(() => {
     if (!rawParsedLyrics.length) return { valid: false, reason: 'none' };
-    // Nếu người dùng đã khớp 1 chạm cho bài MV này thì luôn cho chạy theo độ khớp đã lưu
+    // Nếu người dùng đã Khớp 1 chạm cho bài MV này -> luôn chạy 60 FPS theo mốc đã lưu
     if (Math.abs(savedTrackOffset) >= 0.05) {
       return { valid: true, reason: 'user_synced' };
+    }
+    // Nếu nguồn chỉ có rawSyncedLyrics (do MV dài hơn bản gốc chưa có SponsorBlock) -> chờ Khớp 1 chạm, không tự trôi
+    if (!activeCandidate?.syncedLyrics && !lyricsData?.syncedLyrics && lyricsData?.rawSyncedLyrics) {
+      return { valid: false, reason: 'mv_intro_mismatch' };
     }
     return validateSyncedLyrics(rawParsedLyrics, {
       trackDuration: duration || currentTrack?.durationSeconds || 0,
       lrcDuration: activeCandidate?.lrcDuration || lyricsData?.lrcDuration || 0,
       tempoVariant: lyricsData?.tempoVariant || 'normal',
+      videoLocked: isVideoLockedLyrics,
+      introShiftSec: activeIntroShiftSec,
+      outroTrimSec: activeOutroTrimSec,
     });
   }, [
     rawParsedLyrics,
     savedTrackOffset,
+    activeCandidate?.syncedLyrics,
+    lyricsData?.syncedLyrics,
+    lyricsData?.rawSyncedLyrics,
     duration,
     currentTrack?.durationSeconds,
     activeCandidate?.lrcDuration,
     lyricsData?.lrcDuration,
     lyricsData?.tempoVariant,
+    isVideoLockedLyrics,
+    activeIntroShiftSec,
+    activeOutroTrimSec,
   ]);
 
   const parsedLyrics = syncCheck.valid ? rawParsedLyrics : [];
+  const canLiveAnchorUnmappedMv = Boolean(!syncCheck.valid && rawParsedLyrics.length >= 4);
   const fallbackPlainLyrics = useMemo(() => {
     if (activeCandidate?.plainLyrics) return activeCandidate.plainLyrics;
     if (lyricsData?.plainLyrics) return lyricsData.plainLyrics;
     if (lyricsData?.syncedLyrics) return extractPlainLyricsFromLrc(lyricsData.syncedLyrics);
+    if (lyricsData?.rawSyncedLyrics) return extractPlainLyricsFromLrc(lyricsData.rawSyncedLyrics);
     return null;
-  }, [activeCandidate?.plainLyrics, lyricsData?.plainLyrics, lyricsData?.syncedLyrics]);
+  }, [activeCandidate?.plainLyrics, lyricsData?.plainLyrics, lyricsData?.syncedLyrics, lyricsData?.rawSyncedLyrics]);
 
-  // Tự động tinh chỉnh độ khớp lời chuẩn cho cả nhạc chậm (Ballad/Slowed) lẫn nhạc nhanh
-  const { autoLeadSec, tempoScale } = useMemo(() => {
+  // Tự động tinh chỉnh độ khớp lời + tự trừ đoạn mở đầu MV từ SponsorBlock
+  const { autoLeadSec, tempoScale, effectiveIntroShift } = useMemo(() => {
     const rate = playbackRate || 1;
     const lead = (currentTrack?.videoId ? 0.15 : 0.06) * rate;
+    // Khi người dùng đã Khớp 1 chạm (savedTrackOffset != 0) thì dùng mốc người dùng, ngược lại dùng SponsorBlock
+    const introShift = Math.abs(savedTrackOffset) >= 0.05 ? 0 : activeIntroShiftSec;
 
     let scale = 1;
     const variant = lyricsData?.tempoVariant || 'normal';
     const lrcDur = Number(activeCandidate?.lrcDuration || lyricsData?.lrcDuration || 0);
-    if (variant !== 'normal' && lrcDur > 20 && duration > 20) {
-      const ratio = lrcDur / duration;
+    const musicDur = Math.max(0, duration - introShift - activeOutroTrimSec);
+    if (variant !== 'normal' && lrcDur > 20 && musicDur > 20) {
+      const ratio = lrcDur / musicDur;
       if (variant === 'slowed' && ratio >= 0.68 && ratio <= 0.96) {
         scale = ratio;
       } else if (variant === 'speedup' && ratio >= 1.04 && ratio <= 1.42) {
@@ -302,8 +325,18 @@ export default function FullScreenPlayer({ onOpenArtist }) {
       }
     }
 
-    return { autoLeadSec: lead, tempoScale: scale };
-  }, [currentTrack?.videoId, playbackRate, lyricsData?.tempoVariant, activeCandidate?.lrcDuration, lyricsData?.lrcDuration, duration]);
+    return { autoLeadSec: lead, tempoScale: scale, effectiveIntroShift: introShift };
+  }, [
+    currentTrack?.videoId,
+    playbackRate,
+    savedTrackOffset,
+    activeIntroShiftSec,
+    activeOutroTrimSec,
+    lyricsData?.tempoVariant,
+    activeCandidate?.lrcDuration,
+    lyricsData?.lrcDuration,
+    duration,
+  ]);
 
   const handleCycleLyricVersion = () => {
     if (syncedCandidates.length <= 1) return;
@@ -337,7 +370,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
         isPlaying && !isBuffering && prog.updatedAt > 0
           ? Math.min(0.25, Math.max(0, (performance.now() - prog.updatedAt) / 1000)) * rate
           : 0;
-      const syncedTime = (baseTime + elapsed) * tempoScale + autoLeadSec + savedTrackOffset;
+      const syncedTime = (baseTime + elapsed - effectiveIntroShift) * tempoScale + autoLeadSec + savedTrackOffset;
 
       let lo = 0;
       let hi = parsedLyrics.length - 1;
@@ -366,7 +399,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [isFullScreen, parsedLyrics, isPlaying, isBuffering, playbackRate, autoLeadSec, tempoScale, savedTrackOffset]);
+  }, [isFullScreen, parsedLyrics, isPlaying, isBuffering, playbackRate, autoLeadSec, tempoScale, effectiveIntroShift, savedTrackOffset]);
 
   useEffect(() => {
     if (fullScreenTab === 'lyrics' && activeLineRef.current && lyricsContainerRef.current) {
@@ -383,8 +416,19 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const activeBackdropInfo = BACKDROP_MODES.find((m) => m.id === backdropMode) || BACKDROP_MODES[0];
   const BackdropIcon = activeBackdropInfo.icon;
   const upNextTracks = queue.slice(currentIndex + 1, currentIndex + 4);
+  const isWaitingForVocal = parsedLyrics.length > 0 && activeLineIndex < 0;
+  const firstVocalTimeSec = parsedLyrics.length
+    ? Math.max(0, (parsedLyrics[0].time - savedTrackOffset - autoLeadSec) / (tempoScale || 1) + effectiveIntroShift)
+    : 0;
+  const inMvIntroSegment = mvIntroSkipSec >= 6 && currentTime < mvIntroSkipSec - 1;
   const currentLyricLine =
-    activeLineIndex >= 0 ? parsedLyrics[activeLineIndex]?.text : parsedLyrics[0]?.text || null;
+    activeLineIndex >= 0
+      ? parsedLyrics[activeLineIndex]?.text
+      : isWaitingForVocal
+      ? inMvIntroSegment
+        ? `Đang mở đầu MV • Vào nhạc lúc ${formatTime(mvIntroSkipSec)}`
+        : `Nhạc dạo mở đầu • Vào lời lúc ${formatTime(firstVocalTimeSec)}`
+      : null;
 
   return (
     <div className="fixed inset-0 z-50 bg-[#06070B] flex flex-col overflow-hidden">
@@ -677,18 +721,54 @@ export default function FullScreenPlayer({ onOpenArtist }) {
                   </div>
                 ) : parsedLyrics.length > 0 ? (
                   <div className="space-y-1.5 min-h-[72px] flex flex-col justify-center">
-                    {activeLineIndex > 0 && (
-                      <p className="text-xs text-white/40 truncate">
-                        {parsedLyrics[activeLineIndex - 1]?.text}
-                      </p>
-                    )}
-                    <p className="text-lg font-bold text-white leading-snug drop-shadow-[0_0_14px_rgba(167,139,250,0.45)] line-clamp-2">
-                      {parsedLyrics[Math.max(0, activeLineIndex)]?.text}
-                    </p>
-                    {parsedLyrics[Math.max(0, activeLineIndex) + 1] && (
-                      <p className="text-xs text-white/50 truncate">
-                        {parsedLyrics[Math.max(0, activeLineIndex) + 1]?.text}
-                      </p>
+                    {activeLineIndex < 0 ? (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#C4B5FD]">
+                            <span className="inline-flex gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#A78BFA] animate-bounce" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#818CF8] animate-bounce" style={{ animationDelay: '0.15s' }} />
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#60A5FA] animate-bounce" style={{ animationDelay: '0.3s' }} />
+                            </span>
+                            {inMvIntroSegment
+                              ? `Đoạn mở đầu MV • Vào nhạc lúc ${formatTime(mvIntroSkipSec)}`
+                              : `Nhạc dạo mở đầu • Vào lời lúc ${formatTime(firstVocalTimeSec)}`}
+                          </span>
+                          {inMvIntroSegment && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                seekTo(mvIntroSkipSec);
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-violet-500/25 hover:bg-violet-500/40 border border-violet-400/40 text-[11px] font-semibold text-white flex-shrink-0"
+                            >
+                              Bỏ qua intro MV →
+                            </button>
+                          )}
+                        </div>
+                        {parsedLyrics[0] && (
+                          <p className="text-xs text-white/45 truncate">
+                            Sắp hát: {parsedLyrics[0].text}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {activeLineIndex > 0 && (
+                          <p className="text-xs text-white/40 truncate">
+                            {parsedLyrics[activeLineIndex - 1]?.text}
+                          </p>
+                        )}
+                        <p className="text-lg font-bold text-white leading-snug drop-shadow-[0_0_14px_rgba(167,139,250,0.45)] line-clamp-2">
+                          {parsedLyrics[activeLineIndex]?.text}
+                        </p>
+                        {parsedLyrics[activeLineIndex + 1] && (
+                          <p className="text-xs text-white/50 truncate">
+                            {parsedLyrics[activeLineIndex + 1]?.text}
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
                 ) : fallbackPlainLyrics ? (
@@ -809,6 +889,25 @@ export default function FullScreenPlayer({ onOpenArtist }) {
                   </p>
                 )}
 
+                {activeLineIndex < 0 && (
+                  <div className="inline-flex flex-wrap items-center justify-center gap-2.5 px-4 py-2 rounded-2xl bg-violet-500/12 border border-violet-400/25 text-xs text-[#D8CCF8]">
+                    <span>
+                      {inMvIntroSegment
+                        ? `♪ Đoạn mở đầu MV • Nhạc bắt đầu lúc ${formatTime(mvIntroSkipSec)}`
+                        : `♪ Nhạc dạo mở đầu • Vào lời lúc ${formatTime(firstVocalTimeSec)}`}
+                    </span>
+                    {inMvIntroSegment && (
+                      <button
+                        type="button"
+                        onClick={() => seekTo(mvIntroSkipSec)}
+                        className="px-2.5 py-1 rounded-full bg-violet-500/30 hover:bg-violet-500/45 text-white font-semibold"
+                      >
+                        Bỏ qua intro MV →
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <div className="space-y-4 py-4">
                   {parsedLyrics.map((line, i) => {
                     const isActive = i === activeLineIndex;
@@ -829,7 +928,8 @@ export default function FullScreenPlayer({ onOpenArtist }) {
                         setActiveLineIndex(i);
                         return;
                       }
-                      const targetSeek = (line.time - savedTrackOffset - autoLeadSec) / (tempoScale || 1);
+                      const targetSeek =
+                        (line.time - savedTrackOffset - autoLeadSec) / (tempoScale || 1) + effectiveIntroShift;
                       seekTo(Math.max(0, targetSeek));
                     };
                     return (
@@ -855,12 +955,66 @@ export default function FullScreenPlayer({ onOpenArtist }) {
 
             {!lyricsLoading && parsedLyrics.length === 0 && fallbackPlainLyrics && (
               <div className="space-y-4">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full liquid-glass text-[11px] uppercase tracking-wider text-[#93C5FD]">
-                  <span>{lyricsData?.syncDisabledReason || (rawParsedLyrics.length > 0 && !syncCheck.valid) ? 'Lời tĩnh (bản nhạc khác thời lượng gốc)' : 'Lời bài hát'} • {lyricsData?.source}</span>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full liquid-glass text-[11px] uppercase tracking-wider text-[#93C5FD]">
+                    <span>
+                      {canLiveAnchorUnmappedMv
+                        ? 'Video có đoạn mở đầu MV khác bản gốc'
+                        : 'Lời bài hát'}{' '}
+                      • {lyricsData?.source}
+                    </span>
+                  </div>
+                  {canLiveAnchorUnmappedMv && (
+                    <button
+                      onClick={() => setTapSyncMode((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                        tapSyncMode
+                          ? 'bg-emerald-500/25 border border-emerald-400/45 text-emerald-200'
+                          : 'bg-violet-500/25 hover:bg-violet-500/35 border border-violet-400/40 text-white'
+                      }`}
+                    >
+                      <Crosshair className="w-3 h-3" />
+                      <span>{tapSyncMode ? 'Chạm câu ca sĩ đang hát...' : 'Khớp lời chạy 1 chạm cho MV này'}</span>
+                    </button>
+                  )}
                 </div>
-                <pre className="whitespace-pre-wrap font-sans text-base sm:text-lg text-white/90 leading-relaxed max-w-xl mx-auto">
-                  {fallbackPlainLyrics}
-                </pre>
+
+                {canLiveAnchorUnmappedMv && tapSyncMode ? (
+                  <div className="space-y-3 py-2">
+                    <p className="text-xs text-emerald-300/90 bg-emerald-500/10 border border-emerald-400/25 rounded-2xl px-3.5 py-2 max-w-md mx-auto">
+                      Đợi đến khi ca sĩ cất giọng rồi chạm đúng vào câu đang hát bên dưới — lời sẽ lập tức tự chạy khớp 100% và lưu vĩnh viễn cho video này.
+                    </p>
+                    <div className="space-y-3">
+                      {rawParsedLyrics.map((line, i) => (
+                        <button
+                          key={`anchor-${line.time}-${i}`}
+                          onClick={() => {
+                            const prog = useProgressStore.getState();
+                            const elapsed =
+                              isPlaying && !isBuffering && prog.updatedAt > 0
+                                ? Math.min(0.25, Math.max(0, (performance.now() - prog.updatedAt) / 1000)) *
+                                  (playbackRate || 1)
+                                : 0;
+                            const liveNow = (prog.currentTime || 0) + elapsed;
+                            const computedOffset =
+                              Math.round((line.time - liveNow * tempoScale - autoLeadSec) * 100) / 100;
+                            setSavedTrackOffset(computedOffset);
+                            saveLyricSyncPref(trackSyncKey, { offset: computedOffset });
+                            setTapSyncMode(false);
+                            setActiveLineIndex(i);
+                          }}
+                          className="block w-full text-center px-3 py-1 rounded-xl text-base sm:text-lg text-white/80 hover:text-white hover:bg-emerald-500/15 transition-colors"
+                        >
+                          {line.text}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <pre className="whitespace-pre-wrap font-sans text-base sm:text-lg text-white/90 leading-relaxed max-w-xl mx-auto">
+                    {fallbackPlainLyrics}
+                  </pre>
+                )}
               </div>
             )}
 
