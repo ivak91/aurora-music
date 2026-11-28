@@ -545,52 +545,137 @@ class MusicProvider {
     return { cleanTitle: cleanTitle || rawTitle || '', cleanArtist };
   }
 
-  async getLyrics(track) {
+  pickBestLrcCandidate(list, cleanTitle, cleanArtist, targetDuration = 0) {
+    if (!Array.isArray(list) || !list.length) return null;
+    const normTitle = (cleanTitle || '').toLowerCase().trim();
+    const normArtist = (cleanArtist || '').toLowerCase().trim();
+
+    let bestItem = null;
+    let bestScore = -Infinity;
+
+    for (const item of list) {
+      if (!item || (!item.syncedLyrics && !item.plainLyrics)) continue;
+      let score = 0;
+
+      // Strongly prefer synced lyrics
+      score += item.syncedLyrics ? 1000 : 100;
+
+      // Exact/close duration match prevents grabbing MV vs Studio or Remix mismatches
+      const itemDur = Number(item.duration) || 0;
+      if (targetDuration > 10 && itemDur > 10) {
+        const diff = Math.abs(itemDur - targetDuration);
+        if (diff <= 2) score += 400;
+        else if (diff <= 5) score += 260;
+        else if (diff <= 10) score += 120;
+        else if (diff <= 20) score -= diff * 6;
+        else score -= diff * 14;
+      }
+
+      const tName = (item.trackName || item.name || '').toLowerCase().trim();
+      const aName = (item.artistName || '').toLowerCase().trim();
+      if (normTitle && tName) {
+        if (tName === normTitle) score += 150;
+        else if (tName.includes(normTitle) || normTitle.includes(tName)) score += 70;
+      }
+      if (normArtist && aName) {
+        if (aName === normArtist) score += 120;
+        else if (aName.includes(normArtist) || normArtist.includes(aName)) score += 60;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestItem = item;
+      }
+    }
+
+    return bestItem;
+  }
+
+  async getLyrics(track, actualDuration = 0) {
     if (!track) return { found: false };
-    const memKey = `lyrics:${track.id || track.videoId || track.title}`;
+    const targetDur = Math.round(Number(actualDuration) || Number(track.durationSeconds) || 0);
+    const durBucket = targetDur > 0 ? Math.round(targetDur / 5) * 5 : 0;
+    const memKey = `lyrics:${track.id || track.videoId || track.title}:${durBucket}`;
     const hit = this.readMem(memKey, LYRICS_CACHE_MS);
     if (hit) return hit;
 
     return this.dedupeFetch(memKey, async () => {
-      try {
-        const params = new URLSearchParams({
-          title: track.title || '',
-          artist: track.artist || '',
-        });
-        if (track.videoId) params.set('video_id', track.videoId);
-        if (track.durationSeconds) params.set('duration', String(track.durationSeconds));
-        const backendResult = await this.fetchJson(`/api/lyrics?${params.toString()}`, 10000);
-        if (backendResult?.found) {
-          this.writeMem(memKey, backendResult);
-          return backendResult;
-        }
-      } catch {
-        // Fall through to direct LRCLIB fallback below
-      }
+      const { cleanTitle, cleanArtist } = this.cleanLyricsQuery(track.title, track.artist);
 
-      try {
-        const { cleanTitle, cleanArtist } = this.cleanLyricsQuery(track.title, track.artist);
-        const queries = cleanArtist ? [`${cleanTitle} ${cleanArtist}`, cleanTitle] : [cleanTitle];
-        for (const q of queries) {
-          if (!q.trim()) continue;
-          const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
-          if (!res.ok) continue;
-          const list = await res.json();
-          if (list?.length) {
-            const best = list.find((m) => m.syncedLyrics) || list.find((m) => m.plainLyrics);
-            if (best) {
+      // 1. Try LRCLIB exact match (/api/get) first when real duration is known -> best timestamp accuracy
+      if (cleanTitle && cleanArtist && targetDur > 15) {
+        try {
+          const exactParams = new URLSearchParams({
+            track_name: cleanTitle,
+            artist_name: cleanArtist,
+            duration: String(targetDur),
+          });
+          const res = await fetch(`https://lrclib.net/api/get?${exactParams.toString()}`);
+          if (res.ok) {
+            const exact = await res.json();
+            if (exact?.syncedLyrics) {
               const found = {
                 found: true,
-                syncedLyrics: best.syncedLyrics || null,
-                plainLyrics: best.plainLyrics || null,
+                syncedLyrics: exact.syncedLyrics,
+                plainLyrics: exact.plainLyrics || null,
+                lrcDuration: Number(exact.duration) || targetDur,
                 source: 'LRCLIB',
               };
               this.writeMem(memKey, found);
               return found;
             }
           }
+        } catch {}
+      }
+
+      // 2. Try Backend /api/lyrics (passes actual duration)
+      let backendFallback = null;
+      try {
+        const params = new URLSearchParams({
+          title: track.title || '',
+          artist: track.artist || '',
+        });
+        if (track.videoId) params.set('video_id', track.videoId);
+        if (targetDur > 0) params.set('duration', String(targetDur));
+        const backendResult = await this.fetchJson(`/api/lyrics?${params.toString()}`, 10000);
+        if (backendResult?.found) {
+          if (backendResult.syncedLyrics) {
+            this.writeMem(memKey, backendResult);
+            return backendResult;
+          }
+          backendFallback = backendResult;
+        }
+      } catch {
+        // Fall through to direct LRCLIB search below
+      }
+
+      // 3. Direct LRCLIB /api/search with smart duration + metadata scoring
+      try {
+        const queries = cleanArtist ? [`${cleanTitle} ${cleanArtist}`, cleanTitle] : [cleanTitle];
+        for (const q of queries) {
+          if (!q.trim()) continue;
+          const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
+          if (!res.ok) continue;
+          const list = await res.json();
+          const best = this.pickBestLrcCandidate(list, cleanTitle, cleanArtist, targetDur);
+          if (best) {
+            const found = {
+              found: true,
+              syncedLyrics: best.syncedLyrics || null,
+              plainLyrics: best.plainLyrics || null,
+              lrcDuration: Number(best.duration) || null,
+              source: 'LRCLIB',
+            };
+            this.writeMem(memKey, found);
+            return found;
+          }
         }
       } catch {}
+
+      if (backendFallback) {
+        this.writeMem(memKey, backendFallback);
+        return backendFallback;
+      }
       return { found: false };
     });
   }

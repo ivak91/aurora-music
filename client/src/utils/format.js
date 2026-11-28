@@ -90,18 +90,32 @@ export function parseLrc(lrcText) {
   if (!lrcText) return [];
   const lines = lrcText.split(/\r?\n/);
   const result = [];
-  const regex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+  const timeRegex = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+  const offsetRegex = /^\[offset:\s*([+-]?\d+)\s*\]$/i;
+
+  // Read standard LRC [offset:+/-ms] tag if present (positive shifts lyrics earlier)
+  let offsetSec = 0;
+  for (const rawLine of lines) {
+    const m = rawLine.trim().match(offsetRegex);
+    if (m) {
+      const ms = parseInt(m[1], 10);
+      if (Number.isFinite(ms)) offsetSec = ms / 1000;
+      break;
+    }
+  }
 
   for (const line of lines) {
     const timestamps = [];
     let match;
-    while ((match = regex.exec(line)) !== null) {
+    timeRegex.lastIndex = 0;
+    while ((match = timeRegex.exec(line)) !== null) {
       const min = parseInt(match[1], 10);
       const sec = parseInt(match[2], 10);
       const ms = match[3] ? parseInt(match[3].padEnd(3, '0'), 10) : 0;
-      timestamps.push(min * 60 + sec + ms / 1000);
+      const t = Math.max(0, min * 60 + sec + ms / 1000 - offsetSec);
+      timestamps.push(t);
     }
-    const text = line.replace(regex, '').trim();
+    const text = line.replace(timeRegex, '').trim();
     if (text && timestamps.length > 0) {
       for (const time of timestamps) {
         result.push({ time, text });

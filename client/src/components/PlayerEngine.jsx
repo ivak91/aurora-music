@@ -464,7 +464,7 @@ export default function PlayerEngine() {
 
   // Adaptive low-CPU progress polling + DJ Mix Pre-Cue & Trigger + Anti-Freeze Watchdog
   useEffect(() => {
-    const intervalMs = afkMode ? 800 : 350;
+    const intervalMs = afkMode ? 800 : 200;
     let tickCounter = 0;
 
     const syncProgressOnce = () => {

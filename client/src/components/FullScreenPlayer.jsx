@@ -66,13 +66,13 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const queue = usePlayerStore((s) => s.queue);
   const currentIndex = usePlayerStore((s) => s.currentIndex);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const isBuffering = usePlayerStore((s) => s.isBuffering);
   const shuffle = usePlayerStore((s) => s.shuffle);
   const repeat = usePlayerStore((s) => s.repeat);
   const djMixEnabled = usePlayerStore((s) => s.djMixEnabled);
   const djMixDuration = usePlayerStore((s) => s.djMixDuration);
   const slideDirection = usePlayerStore((s) => s.slideDirection);
   const playbackRate = usePlayerStore((s) => s.playbackRate);
-  const lyricsOffset = usePlayerStore((s) => s.lyricsOffset);
   const playerError = usePlayerStore((s) => s.playerError);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const nextTrack = usePlayerStore((s) => s.nextTrack);
@@ -81,8 +81,6 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const cycleRepeat = usePlayerStore((s) => s.cycleRepeat);
   const toggleDjMix = usePlayerStore((s) => s.toggleDjMix);
   const cyclePlaybackRate = usePlayerStore((s) => s.cyclePlaybackRate);
-  const adjustLyricsOffset = usePlayerStore((s) => s.adjustLyricsOffset);
-  const resetLyricsOffset = usePlayerStore((s) => s.resetLyricsOffset);
   const seekTo = usePlayerStore((s) => s.seekTo);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
@@ -116,12 +114,18 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     localStorage.setItem('aurora_backdrop_mode_v2', next);
   };
 
-  const loadLyrics = useCallback((track) => {
+  const [activeLineIndex, setActiveLineIndex] = useState(-1);
+  const lyricsFetchedDurRef = useRef({ trackId: null, dur: 0 });
+
+  const loadLyrics = useCallback((track, actualDuration = 0) => {
     if (!track?.id) return;
     let cancelled = false;
     setLyricsLoading(true);
     setLyricsData(null);
-    musicProvider.getLyrics(track).then((res) => {
+    setActiveLineIndex(-1);
+    const resolvedDur = Math.round(actualDuration || track.durationSeconds || 0);
+    lyricsFetchedDurRef.current = { trackId: track.id, dur: resolvedDur };
+    musicProvider.getLyrics(track, resolvedDur).then((res) => {
       if (!cancelled) {
         setLyricsData(res);
         setLyricsLoading(false);
@@ -134,21 +138,90 @@ export default function FullScreenPlayer({ onOpenArtist }) {
 
   useEffect(() => {
     if (!currentTrack?.id) return;
-    return loadLyrics(currentTrack);
+    const liveDur = useProgressStore.getState().duration || currentTrack.durationSeconds || 0;
+    return loadLyrics(currentTrack, liveDur);
   }, [currentTrack?.id, loadLyrics]);
+
+  // Nếu lúc bắt đầu phát chưa có duration thật (hoặc lệch > 8s), tự khớp lại bản LRC đúng thời lượng
+  useEffect(() => {
+    if (!currentTrack?.id || !duration || duration < 15 || lyricsLoading) return;
+    const prev = lyricsFetchedDurRef.current;
+    if (prev.trackId === currentTrack.id && (prev.dur < 15 || Math.abs(prev.dur - duration) > 8)) {
+      const lrcDur = Number(lyricsData?.lrcDuration || 0);
+      if (!lrcDur || Math.abs(lrcDur - duration) > 6) {
+        loadLyrics(currentTrack, duration);
+      } else {
+        lyricsFetchedDurRef.current = { trackId: currentTrack.id, dur: Math.round(duration) };
+      }
+    }
+  }, [currentTrack, duration, lyricsLoading, lyricsData?.lrcDuration, loadLyrics]);
 
   const parsedLyrics = useMemo(() => parseLrc(lyricsData?.syncedLyrics), [lyricsData?.syncedLyrics]);
 
-  const activeLineIndex = useMemo(() => {
-    if (!parsedLyrics.length) return -1;
-    const adjustedTime = currentTime + lyricsOffset;
-    let idx = -1;
-    for (let i = 0; i < parsedLyrics.length; i++) {
-      if (adjustedTime >= parsedLyrics[i].time) idx = i;
-      else break;
+  // Tự động bù độ trễ YouTube IFrame + kiểm tra lệch đuôi LRC (không cần chỉnh tay)
+  const autoLeadSec = useMemo(() => {
+    const rate = playbackRate || 1;
+    // YouTube getCurrentTime() + độ trễ đệm âm thanh & cuộn mượt thường chậm ~0.38s
+    let lead = (currentTrack?.videoId ? 0.38 : 0.18) * rate;
+
+    // Nếu câu hát cuối trong LRC vượt quá thời lượng thực của bài (nhạc bị cắt đoạn mở đầu), tự dịch sớm cho khớp
+    if (parsedLyrics.length > 2 && duration > 30) {
+      const lastLineTime = parsedLyrics[parsedLyrics.length - 1].time;
+      if (lastLineTime > duration - 0.5) {
+        const overflow = Math.min(8, lastLineTime - (duration - 1.5));
+        if (overflow > 0) lead += overflow;
+      }
     }
-    return idx;
-  }, [parsedLyrics, currentTime, lyricsOffset]);
+    return lead;
+  }, [currentTrack?.videoId, playbackRate, parsedLyrics, duration]);
+
+  // Đồng hồ nội suy 60 FPS giữa các nhịp lấy mẫu -> lời nhảy chính xác từng phần trăm giây, hết hẳn trễ
+  useEffect(() => {
+    if (!isFullScreen || !parsedLyrics.length) {
+      setActiveLineIndex(-1);
+      return;
+    }
+
+    let rafId = null;
+    const rate = playbackRate || 1;
+
+    const computeLineIndex = () => {
+      const prog = useProgressStore.getState();
+      const baseTime = prog.currentTime || 0;
+      const elapsed =
+        isPlaying && !isBuffering && prog.updatedAt > 0
+          ? Math.min(1.0, Math.max(0, (performance.now() - prog.updatedAt) / 1000)) * rate
+          : 0;
+      const syncedTime = baseTime + elapsed + autoLeadSec;
+
+      let lo = 0;
+      let hi = parsedLyrics.length - 1;
+      let idx = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (syncedTime >= parsedLyrics[mid].time) {
+          idx = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      setActiveLineIndex((prev) => (prev === idx ? prev : idx));
+    };
+
+    computeLineIndex();
+    if (isPlaying && !isBuffering) {
+      const loop = () => {
+        computeLineIndex();
+        rafId = requestAnimationFrame(loop);
+      };
+      rafId = requestAnimationFrame(loop);
+    }
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [isFullScreen, parsedLyrics, isPlaying, isBuffering, playbackRate, autoLeadSec, currentTime]);
 
   useEffect(() => {
     if (fullScreenTab === 'lyrics' && activeLineRef.current && lyricsContainerRef.current) {
@@ -530,32 +603,10 @@ export default function FullScreenPlayer({ onOpenArtist }) {
 
             {!lyricsLoading && parsedLyrics.length > 0 && (
               <>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full liquid-glass text-[11px] uppercase tracking-wider text-[#C4B5FD]">
-                    <span>Lời đồng bộ • {lyricsData?.source}</span>
-                  </div>
-                  <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full liquid-glass text-[11px] text-[#D2D6E6]">
-                    <button
-                      onClick={() => adjustLyricsOffset(-0.5)}
-                      className="px-1.5 py-0.5 rounded-full hover:bg-white/15 font-semibold"
-                      title="Lùi lời 0.5 giây"
-                    >
-                      -0.5s
-                    </button>
-                    <button
-                      onClick={resetLyricsOffset}
-                      className="px-1.5 py-0.5 rounded-full text-[#C4B5FD] font-mono"
-                      title="Đặt lại độ lệch lời về 0"
-                    >
-                      {lyricsOffset > 0 ? `+${lyricsOffset.toFixed(1)}s` : `${lyricsOffset.toFixed(1)}s`}
-                    </button>
-                    <button
-                      onClick={() => adjustLyricsOffset(0.5)}
-                      className="px-1.5 py-0.5 rounded-full hover:bg-white/15 font-semibold"
-                      title="Đẩy lời sớm 0.5 giây"
-                    >
-                      +0.5s
-                    </button>
+                <div className="flex items-center justify-center">
+                  <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full liquid-glass text-[11px] uppercase tracking-wider text-[#C4B5FD]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <span>Tự động khớp nhạc • {lyricsData?.source}</span>
                   </div>
                 </div>
                 <div className="space-y-4 py-4">
@@ -566,8 +617,8 @@ export default function FullScreenPlayer({ onOpenArtist }) {
                       <button
                         key={`${line.time}-${i}`}
                         ref={isActive ? activeLineRef : null}
-                        onClick={() => seekTo(line.time)}
-                        className={`block w-full text-center px-3 transition-all duration-300 ${
+                        onClick={() => seekTo(Math.max(0, line.time - 0.1))}
+                        className={`block w-full text-center px-3 transition-all duration-150 ${
                           isActive
                             ? 'text-white text-xl sm:text-2xl font-bold scale-[1.03] drop-shadow-[0_0_16px_rgba(167,139,250,0.5)]'
                             : isNear

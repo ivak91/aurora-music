@@ -64,7 +64,7 @@ export default function SettingsPage() {
   const setDjMixEnabled = usePlayerStore((s) => s.setDjMixEnabled);
   const setDjMixDuration = usePlayerStore((s) => s.setDjMixDuration);
 
-  const appVersion = window.auroraDesktop?.appVersion || '4.5.0';
+  const appVersion = window.auroraDesktop?.appVersion || '4.6.0';
   const fileInputRef = React.useRef(null);
 
   const handleExportJson = () => {
