@@ -1,0 +1,36 @@
+/* client/src/styles/cover-slide.css */
+/* Import lên đầu client/src/index.css: @import './styles/cover-slide.css'; */
+
+@keyframes coverSlideNext {
+  0% {
+    opacity: 0;
+    transform: translateX(28px) scale(0.95);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes coverSlidePrev {
+  0% {
+    opacity: 0;
+    transform: translateX(-28px) scale(0.95);
+    filter: blur(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.animate-cover-slide-next {
+  animation: coverSlideNext 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-cover-slide-prev {
+  animation: coverSlidePrev 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
