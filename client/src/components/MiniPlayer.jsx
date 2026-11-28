@@ -55,7 +55,7 @@ export default function MiniPlayer() {
       {/* Mobile Floating Liquid Glass Mini Player */}
       <div
         onClick={() => setFullScreen(true, 'cover')}
-        className="lg:hidden fixed bottom-[78px] left-3 right-3 z-40 liquid-bar rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition-transform"
+        className="lg:hidden fixed bottom-[82px] left-3 right-3 z-40 liquid-bar rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition-transform select-none"
       >
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl overflow-hidden flex-shrink-0 border border-white/10 bg-black/40">
@@ -68,12 +68,12 @@ export default function MiniPlayer() {
           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
             <button
               onClick={() => setAfkMode(true)}
-              className="p-2 text-emerald-300/90 hover:text-emerald-200"
+              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-emerald-300/90 hover:text-emerald-200 active:bg-white/10"
               title="Chế độ Treo máy (siêu nhẹ)"
             >
               <Leaf className="w-4 h-4" />
             </button>
-            <button onClick={() => toggleFavorite(currentTrack)} className="p-2 text-[#9498AC] hover:text-white">
+            <button onClick={() => toggleFavorite(currentTrack)} className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-[#9498AC] hover:text-white active:bg-white/10">
               <Heart className={`w-5 h-5 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : ''}`} />
             </button>
             <button

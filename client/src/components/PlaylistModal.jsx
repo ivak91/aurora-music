@@ -31,7 +31,7 @@ export default function PlaylistModal({ trackToAdd, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 h-[100dvh] z-[70] bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto overscroll-contain">
       <div className="w-full max-w-md rounded-3xl liquid-bar p-6 space-y-5">
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-bold text-white">

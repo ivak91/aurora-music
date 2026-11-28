@@ -22,6 +22,42 @@
   }
 }
 
+
+/* =========================================================
+   Mobile Browser Touch & Safe-Area Hardening (Android & iOS)
+   ========================================================= */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+button,
+a,
+[role="button"],
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+.liquid-range {
+  touch-action: none;
+}
+
+.safe-bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 /* Moody low-luminance ambient canvas so dark glass refracts cleanly without glare */
 .aurora-canvas {
   position: relative;

@@ -142,7 +142,7 @@ export default function AfkMinimalPlayer() {
   }
 
   return (
-    <div className="min-h-screen bg-[#000000] text-[#E4E4E7] flex flex-col">
+    <div className="min-h-[100dvh] bg-[#000000] text-[#E4E4E7] flex flex-col">
       {/* Top Minimal Header */}
       <header className="border-b border-[#1E1E24] bg-[#08080A] px-4 py-3">
         <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2">
@@ -386,7 +386,7 @@ export default function AfkMinimalPlayer() {
             })}
           </div>
 
-          <div className="p-3 max-h-[380px] overflow-y-auto space-y-1">
+          <div className="p-3 max-h-[42dvh] overflow-y-auto overscroll-contain space-y-1">
             {/* QUEUE TAB */}
             {panel === 'queue' && (
               <>
