@@ -1,0 +1,145 @@
+import React, { useEffect, useState } from 'react';
+import { Sparkles, Flame, Disc, Radio, Music2 } from 'lucide-react';
+import { musicProvider } from '../providers/musicProvider';
+import { usePlayerStore } from '../stores/usePlayerStore';
+import { useLibraryStore } from '../stores/useLibraryStore';
+import { getGreeting } from '../utils/format';
+import MediaCard from '../components/MediaCard';
+import TrackRow from '../components/TrackRow';
+
+function SectionRow({ title, icon: Icon, children }) {
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center gap-2">
+        {Icon && <Icon className="w-5 h-5 text-[#A78BFA]" />}
+        <h2 className="text-lg sm:text-xl font-bold">{title}</h2>
+      </div>
+      <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-2">{children}</div>
+    </section>
+  );
+}
+
+export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const playTrack = usePlayerStore((s) => s.playTrack);
+  const history = useLibraryStore((s) => s.history);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    musicProvider.getHome().then((res) => {
+      if (active) {
+        setData(res);
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const vn = data?.vietnam;
+  const trending = vn?.trendingVietnam?.length ? vn.trendingVietnam : data?.home?.trending || [];
+
+  return (
+    <div className="space-y-8 pb-10">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">{getGreeting()}</h1>
+          <p className="text-sm text-[#A1A1AA] mt-1">
+            Khám phá nhạc Việt Nam, Remix & DJ, Album và bảng xếp hạng mới nhất.
+          </p>
+        </div>
+        {data?.mode === 'fallback' && (
+          <div className="text-xs px-3 py-1.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/20">
+            Chế độ dự phòng (Audius) — Bật Backend Python để mở kho YouTube Music Việt Nam
+          </div>
+        )}
+      </div>
+
+      {history.length > 0 && (
+        <SectionRow title="Nghe gần đây" icon={Sparkles}>
+          {history.slice(0, 10).map((track) => (
+            <MediaCard key={track.id} item={track} onClick={() => playTrack(track, history)} />
+          ))}
+        </SectionRow>
+      )}
+
+      {loading ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="h-56 rounded-2xl bg-white/5 animate-pulse" />
+          ))}
+        </div>
+      ) : (
+        <>
+          {trending.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Flame className="w-5 h-5 text-[#A78BFA]" />
+                <h2 className="text-lg sm:text-xl font-bold">Trending Việt Nam</h2>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                {trending.slice(0, 10).map((track, i) => (
+                  <TrackRow
+                    key={track.id}
+                    track={track}
+                    index={i}
+                    list={trending}
+                    onAddToPlaylist={onAddToPlaylist}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {vn?.remixAndDj?.length > 0 && (
+            <SectionRow title="Remix & DJ Việt Nam (Vinahouse • TikTok Remix)" icon={Radio}>
+              {vn.remixAndDj.map((track) => (
+                <MediaCard key={track.id} item={track} onClick={() => playTrack(track, vn.remixAndDj)} />
+              ))}
+            </SectionRow>
+          )}
+
+          {vn?.vietnameseMusic?.length > 0 && (
+            <SectionRow title="Nhạc Việt Nam (V-Pop • Rap Việt)" icon={Music2}>
+              {vn.vietnameseMusic.map((track) => (
+                <MediaCard key={track.id} item={track} onClick={() => playTrack(track, vn.vietnameseMusic)} />
+              ))}
+            </SectionRow>
+          )}
+
+          {vn?.vietnameseArtists?.length > 0 && (
+            <SectionRow title="Nghệ sĩ Việt Nam" icon={Sparkles}>
+              {vn.vietnameseArtists.map((artist) => (
+                <MediaCard
+                  key={artist.id}
+                  item={artist}
+                  isArtist
+                  onClick={() => onOpenDetail('artist', artist.id, artist)}
+                />
+              ))}
+            </SectionRow>
+          )}
+
+          {vn?.newAlbums?.length > 0 && (
+            <SectionRow title="Album mới & Nổi bật" icon={Disc}>
+              {vn.newAlbums.map((album) => (
+                <MediaCard key={album.id} item={album} onClick={() => onOpenDetail('album', album.id, album)} />
+              ))}
+            </SectionRow>
+          )}
+
+          {vn?.vietnamesePlaylists?.length > 0 && (
+            <SectionRow title="Playlist Việt Nam" icon={Music2}>
+              {vn.vietnamesePlaylists.map((pl) => (
+                <MediaCard key={pl.id} item={pl} onClick={() => onOpenDetail('playlist', pl.id, pl)} />
+              ))}
+            </SectionRow>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

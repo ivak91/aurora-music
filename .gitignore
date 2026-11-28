@@ -1,0 +1,6 @@
+node_modules/
+client/dist/
+desktop/dist-win/
+server/venv/
+server/__pycache__/
+.env

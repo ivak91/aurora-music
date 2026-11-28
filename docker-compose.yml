@@ -1,0 +1,46 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: aurora-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redis_data:/data
+
+  aurora-api:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: aurora-api
+    restart: unless-stopped
+    depends_on:
+      - redis
+    environment:
+      - PORT=8000
+      - REDIS_URL=redis://redis:6379/0
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
+      - DEFAULT_COUNTRY=${DEFAULT_COUNTRY:-VN}
+      - WEB_CONCURRENCY=${WEB_CONCURRENCY:-2}
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: aurora-caddy
+    restart: unless-stopped
+    depends_on:
+      - aurora-api
+    environment:
+      - API_DOMAIN=${API_DOMAIN:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  redis_data:
+  caddy_data:
+  caddy_config:

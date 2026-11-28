@@ -1,0 +1,35 @@
+{
+  "name": "aurora-music-client",
+  "private": true,
+  "version": "4.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "cap:sync": "npm run build && npx cap sync ios",
+    "cap:ios": "npm run build && node scripts/configure-cloud-ui.mjs && (npx cap add ios || true) && node scripts/patch-ios-plist.mjs && npx cap sync ios",
+    "cap:open:ios": "npx cap open ios",
+    "cap:cloud": "node scripts/configure-cloud-ui.mjs",
+    "cap:android": "npm run build && node scripts/configure-cloud-ui.mjs && (npx cap add android || true) && node scripts/patch-android-manifest.mjs && npx cap sync android",
+    "cap:sync:all": "npm run build && node scripts/configure-cloud-ui.mjs && npx cap sync",
+    "cap:open:android": "npx cap open android"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zustand": "^5.0.2",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.16",
+    "vite": "^5.4.11",
+    "@capacitor/cli": "^6.2.0",
+    "@capacitor/ios": "^6.2.0",
+    "@capacitor/android": "^6.2.0"
+  }
+}

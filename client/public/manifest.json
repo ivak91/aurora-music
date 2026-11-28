@@ -1,0 +1,10 @@
+{
+  "name": "Aurora Music",
+  "short_name": "Aurora",
+  "description": "Modern Music Streaming App powered by YouTube Music & LRCLIB",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090D",
+  "theme_color": "#09090D",
+  "icons": []
+}

@@ -1,0 +1,209 @@
+name: Build Aurora Music (Windows EXE + iOS IPA + Android APK)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'URL Backend 24/7 (vd: https://api.auroramusic.vn)'
+        required: false
+        default: 'http://localhost:8000'
+      cloud_ui_url:
+        description: 'URL Cloud UI tự cập nhật OTA (vd: https://app.auroramusic.vn - để trống nếu dùng bản offline)'
+        required: false
+        default: ''
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+env:
+  API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.AURORA_API_URL || 'http://localhost:8000' }}
+  CLOUD_UI_URL: ${{ github.event.inputs.cloud_ui_url || vars.AURORA_CLOUD_URL || '' }}
+
+jobs:
+  # --------------------------------------------------------
+  # 1. WINDOWS DESKTOP APP (.exe Installer + Portable + Auto-Updater)
+  # --------------------------------------------------------
+  build-windows-exe:
+    name: Build Windows (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build Web Client
+        working-directory: client
+        env:
+          VITE_API_BASE_URL: ${{ env.API_BASE_URL }}
+        run: |
+          npm install
+          npm run build
+
+      - name: Inject Cloud UI OTA config (if provided)
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $cloudUrl = "${{ env.CLOUD_UI_URL }}"
+          @{ cloudUrl = $cloudUrl } | ConvertTo-Json | Set-Content -Path cloud-config.json -Encoding UTF8
+
+      - name: Build Windows Setup & Portable EXE
+        working-directory: desktop
+        run: |
+          npm install
+          npm run pack:win
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuroraMusic-Windows-EXE
+          path: |
+            desktop/dist-win/*.exe
+            desktop/dist-win/*.yml
+            desktop/dist-win/*.blockmap
+
+  # --------------------------------------------------------
+  # 2. iOS APP (Unsigned .ipa ready for Sideloadly / SideStore / ESign)
+  # --------------------------------------------------------
+  build-ios-ipa:
+    name: Build iOS (.ipa)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build Web Client & Configure Capacitor iOS
+        working-directory: client
+        env:
+          VITE_API_BASE_URL: ${{ env.API_BASE_URL }}
+          AURORA_CLOUD_URL: ${{ env.CLOUD_UI_URL }}
+        run: |
+          npm install
+          npm run build
+          node scripts/configure-cloud-ui.mjs
+          npx cap add ios
+          node scripts/patch-ios-plist.mjs
+          npx cap sync ios
+
+      - name: Compile iOS App with Xcode (Unsigned)
+        working-directory: client/ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package AuroraMusic-unsigned.ipa
+        working-directory: client/ios/App
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -r -y AuroraMusic-unsigned.ipa Payload
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuroraMusic-iOS-IPA
+          path: client/ios/App/AuroraMusic-unsigned.ipa
+
+  # --------------------------------------------------------
+  # 3. ANDROID APP (.apk ready to install on any Android device)
+  # --------------------------------------------------------
+  build-android-apk:
+    name: Build Android (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 17 (Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build Web Client & Configure Capacitor Android
+        working-directory: client
+        env:
+          VITE_API_BASE_URL: ${{ env.API_BASE_URL }}
+          AURORA_CLOUD_URL: ${{ env.CLOUD_UI_URL }}
+        run: |
+          npm install
+          npm run build
+          node scripts/configure-cloud-ui.mjs
+          npx cap add android
+          node scripts/patch-android-manifest.mjs
+          npx cap sync android
+
+      - name: Build Android APK (Signed Release if Keystore Secret exists, else Debug APK)
+        working-directory: client/android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > app/release.keystore
+            ./gradlew assembleRelease \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASS"
+            cp app/build/outputs/apk/release/app-release.apk AuroraMusic-Android.apk
+          else
+            echo "No Android Keystore secret found -> building installable APK (assembleDebug)."
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk AuroraMusic-Android.apk
+          fi
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuroraMusic-Android-APK
+          path: client/android/AuroraMusic-Android.apk
+
+  # --------------------------------------------------------
+  # 4. AUTO PUBLISH TO GITHUB RELEASES (on tag v*.*.*)
+  # --------------------------------------------------------
+  publish-release:
+    name: Publish GitHub Release (.exe + .ipa + .apk)
+    needs: [build-windows-exe, build-ios-ipa, build-android-apk]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+
+      - name: Create GitHub Release with all 3 platforms
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-files/AuroraMusic-Windows-EXE/*
+            release-files/AuroraMusic-iOS-IPA/*.ipa
+            release-files/AuroraMusic-Android-APK/*.apk

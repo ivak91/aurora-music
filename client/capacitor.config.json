@@ -1,0 +1,33 @@
+{
+  "appId": "com.auroramusic.app",
+  "appName": "Aurora Music",
+  "webDir": "dist",
+  "server": {
+    "iosScheme": "https",
+    "androidScheme": "https",
+    "hostname": "aurora-music.local",
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "*.youtube.com",
+      "*.youtube-nocookie.com",
+      "*.ytimg.com",
+      "*.googlevideo.com",
+      "lrclib.net",
+      "*.audius.co",
+      "*.vercel.app",
+      "*.pages.dev"
+    ]
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "allowsLinkPreview": false,
+    "backgroundColor": "#09090D",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "android": {
+    "backgroundColor": "#09090D",
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}
