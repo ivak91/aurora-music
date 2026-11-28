@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Sparkles, Flame, Disc, Radio, Music2, RefreshCw, Play, Wand2, SlidersHorizontal } from 'lucide-react';
+import { Sparkles, Flame, Disc, Radio, Music2, RefreshCw, Play, Wand2 } from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
@@ -44,8 +44,6 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
 
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playList = usePlayerStore((s) => s.playList);
-  const autoMixTransition = usePlayerStore((s) => s.autoMixTransition);
-  const toggleAutoMixTransition = usePlayerStore((s) => s.toggleAutoMixTransition);
   const history = useLibraryStore((s) => s.history);
   const favorites = useLibraryStore((s) => s.favorites);
 
@@ -182,36 +180,23 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
                 <Wand2 className="w-4 h-4 text-[#C4B5FD]" />
               </div>
               <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">
-                Auto-Mix & Gợi ý theo tâm trạng
+                Gợi ý theo tâm trạng
               </h2>
             </div>
             <p className="text-xs text-[#9498AC]">
-              {moodMix?.subtitle || 'Tự động pha trộn bài hát hợp gu từ lịch sử nghe gần đây của bạn.'}
+              {moodMix?.subtitle || 'Đề xuất bài hát hợp gu theo tâm trạng từ lịch sử nghe gần đây của bạn.'}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={toggleAutoMixTransition}
-              className={`px-3 py-2 rounded-full text-xs font-medium inline-flex items-center gap-1.5 border transition-colors ${
-                autoMixTransition
-                  ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
-                  : 'liquid-btn-ghost text-[#9CA1B4]'
-              }`}
-              title="Tự động nhỏ dần cuối bài và lớn dần đầu bài kế tiếp"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Chuyển bài mượt: {autoMixTransition ? 'Bật' : 'Tắt'}</span>
-            </button>
-
-            <button
               onClick={() => loadMoodMix(selectedMood, true)}
               disabled={mixLoading}
               className="px-3 py-2 rounded-full liquid-btn-ghost text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
-              title="Tạo lại danh sách mix mới"
+              title="Làm mới gợi ý"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${mixLoading ? 'animate-spin' : ''}`} />
-              <span>Mix lại</span>
+              <span>Làm mới</span>
             </button>
 
             {moodMix?.tracks?.length > 0 && (
@@ -220,7 +205,7 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
                 className="px-4 py-2 rounded-full liquid-btn-primary text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Phát Auto-Mix ({moodMix.tracks.length} bài)</span>
+                <span>Phát gợi ý ({moodMix.tracks.length} bài)</span>
               </button>
             )}
           </div>
@@ -260,7 +245,7 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
           </div>
         ) : (
           <p className="text-xs text-[#8E93A8] py-4">
-            Hãy nghe thử 1–2 bài hát bất kỳ để Aurora Music học gu nhạc và tự động mix theo tâm trạng của bạn.
+            Hãy nghe thử 1–2 bài hát bất kỳ để Aurora Music gợi ý bài hát đúng tâm trạng của bạn.
           </p>
         )}
       </section>

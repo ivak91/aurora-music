@@ -21,13 +21,6 @@ const getInitialAfkMode = () => {
   }
 };
 
-const getInitialAutoMixFade = () => {
-  try {
-    return localStorage.getItem('aurora_automix_fade') !== '0';
-  } catch {
-    return true;
-  }
-};
 
 const loadSavedSession = () => {
   try {
@@ -82,7 +75,6 @@ export const usePlayerStore = create((set, get) => ({
   shuffle: Boolean(initialSession?.shuffle),
   repeat: initialSession?.repeat || 'off', // 'off' | 'all' | 'one'
   autoplay: initialSession?.autoplay !== false, // Auto-continue with related radio tracks
-  autoMixTransition: getInitialAutoMixFade(), // Smooth fade-out/fade-in between mixed tracks
   playbackRate: initialSession?.playbackRate || 1,
   lyricsOffset: 0, // Seconds offset (-5 to +5) for syncing lyrics to MV intros
   isFullScreen: false,
@@ -139,17 +131,6 @@ export const usePlayerStore = create((set, get) => ({
   },
 
   clearSleepTimer: () => set({ sleepTimerMode: null, sleepTimerEnd: null }),
-
-  toggleAutoMixTransition: () => {
-    set((s) => {
-      const next = !s.autoMixTransition;
-      try {
-        localStorage.setItem('aurora_automix_fade', next ? '1' : '0');
-      } catch {}
-      showToast(next ? 'Đã bật Chuyển bài mượt (Auto-Mix Fade)' : 'Đã tắt Chuyển bài mượt');
-      return { autoMixTransition: next };
-    });
-  },
 
   toggleAutoplay: () => {
     set((s) => {

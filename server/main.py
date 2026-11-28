@@ -1042,7 +1042,7 @@ def get_mood_mix(
             break
 
     subtitle = (
-        f"Pha trộn từ {len(seed_ids)} bài bạn vừa nghe • {mood_label}"
+        f"Gợi ý từ {len(seed_ids)} bài bạn vừa nghe • {mood_label}"
         if seed_ids
         else f"Gợi ý chọn lọc theo tâm trạng • {mood_label}"
     )

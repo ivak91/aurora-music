@@ -356,19 +356,6 @@ export default function PlayerEngine() {
           }
           lastProgressTimeRef.current = cur;
 
-          // Auto-Mix Smooth Transition: gentle fade-in (first 2s) & fade-out (last 3.5s)
-          if (store.autoMixTransition && !store.isMuted && dur > 15) {
-            const baseVol = store.volume ?? 85;
-            let factor = 1;
-            if (cur < 2.0) {
-              factor = Math.max(0.2, cur / 2.0);
-            } else if (dur - cur <= 3.5 && dur - cur >= 0) {
-              factor = Math.max(0.15, (dur - cur) / 3.5);
-            }
-            const targetVol = Math.round(baseVol * factor);
-            ytPlayerRef.current.setVolume?.(targetVol);
-          }
-
           if (!document.hidden) {
             useProgressStore.getState().setProgress(cur, dur);
           }
