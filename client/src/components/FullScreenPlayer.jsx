@@ -20,6 +20,9 @@ import {
   Leaf,
   Gauge,
   FastForward,
+  Crosshair,
+  RotateCcw,
+  Layers,
 } from 'lucide-react';
 import { AUTO_DJ_MODES, usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
@@ -57,6 +60,46 @@ const BACKDROP_MODES = [
   { id: 'minimal', label: 'Tối sâu', icon: Moon },
 ];
 
+const LYRIC_SYNC_MAP_KEY = 'aurora_lyric_sync_map_v1';
+
+function readLyricSyncPref(trackKey) {
+  if (!trackKey) return { offset: 0, candidateIdx: 0 };
+  try {
+    const map = JSON.parse(localStorage.getItem(LYRIC_SYNC_MAP_KEY) || '{}');
+    const entry = map?.[trackKey];
+    if (entry && typeof entry === 'object') {
+      return {
+        offset: Number.isFinite(entry.offset) ? entry.offset : 0,
+        candidateIdx: Number.isInteger(entry.candidateIdx) ? Math.max(0, entry.candidateIdx) : 0,
+      };
+    }
+  } catch {}
+  return { offset: 0, candidateIdx: 0 };
+}
+
+function saveLyricSyncPref(trackKey, patch) {
+  if (!trackKey) return;
+  try {
+    const map = JSON.parse(localStorage.getItem(LYRIC_SYNC_MAP_KEY) || '{}');
+    const prev = map?.[trackKey] || { offset: 0, candidateIdx: 0 };
+    const next = { ...prev, ...patch, updatedAt: Date.now() };
+    if (Math.abs(next.offset || 0) < 0.05 && (next.candidateIdx || 0) === 0) {
+      delete map[trackKey];
+    } else {
+      map[trackKey] = next;
+    }
+    // Keep max 200 entries so localStorage stays tiny
+    const keys = Object.keys(map);
+    if (keys.length > 200) {
+      keys
+        .sort((a, b) => (map[a]?.updatedAt || 0) - (map[b]?.updatedAt || 0))
+        .slice(0, keys.length - 200)
+        .forEach((k) => delete map[k]);
+    }
+    localStorage.setItem(LYRIC_SYNC_MAP_KEY, JSON.stringify(map));
+  } catch {}
+}
+
 export default function FullScreenPlayer({ onOpenArtist }) {
   const isFullScreen = usePlayerStore((s) => s.isFullScreen);
   const fullScreenTab = usePlayerStore((s) => s.fullScreenTab);
@@ -84,6 +127,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const cycleRepeat = usePlayerStore((s) => s.cycleRepeat);
   const cycleDjMixMode = usePlayerStore((s) => s.cycleDjMixMode);
   const fadeToNextTrack = usePlayerStore((s) => s.fadeToNextTrack);
+  const reloadCurrentTrack = usePlayerStore((s) => s.reloadCurrentTrack);
   const cyclePlaybackRate = usePlayerStore((s) => s.cyclePlaybackRate);
   const seekTo = usePlayerStore((s) => s.seekTo);
   const playTrack = usePlayerStore((s) => s.playTrack);
@@ -119,7 +163,19 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   };
 
   const [activeLineIndex, setActiveLineIndex] = useState(-1);
+  const [candidateIdx, setCandidateIdx] = useState(0);
+  const [savedTrackOffset, setSavedTrackOffset] = useState(0);
+  const [tapSyncMode, setTapSyncMode] = useState(false);
   const lyricsFetchedDurRef = useRef({ trackId: null, dur: 0 });
+  const trackSyncKey = currentTrack?.videoId || currentTrack?.id || '';
+
+  // Khôi phục cấu hình khớp lời riêng (nếu bài này từng được khớp 1 chạm hoặc đổi bản lời)
+  useEffect(() => {
+    const pref = readLyricSyncPref(trackSyncKey);
+    setSavedTrackOffset(pref.offset || 0);
+    setCandidateIdx(pref.candidateIdx || 0);
+    setTapSyncMode(false);
+  }, [trackSyncKey]);
 
   const loadLyrics = useCallback((track, actualDuration = 0) => {
     if (!track?.id) return;
@@ -140,19 +196,33 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     };
   }, []);
 
+  // Nếu track chưa có sẵn durationSeconds -> chờ tối đa 1.1s để YouTube trả về thời lượng thật rồi mới tìm LRC chuẩn
   useEffect(() => {
     if (!currentTrack?.id) return;
     const liveDur = useProgressStore.getState().duration || currentTrack.durationSeconds || 0;
-    return loadLyrics(currentTrack, liveDur);
-  }, [currentTrack?.id, loadLyrics]);
+    if (liveDur >= 15 || !currentTrack.videoId) {
+      return loadLyrics(currentTrack, liveDur);
+    }
+    let cleanupFetch = null;
+    setLyricsLoading(true);
+    setLyricsData(null);
+    const waitTimer = setTimeout(() => {
+      const updatedDur = useProgressStore.getState().duration || currentTrack.durationSeconds || 0;
+      cleanupFetch = loadLyrics(currentTrack, updatedDur);
+    }, 1100);
+    return () => {
+      clearTimeout(waitTimer);
+      cleanupFetch?.();
+    };
+  }, [currentTrack?.id, currentTrack?.videoId, currentTrack?.durationSeconds, loadLyrics]);
 
-  // Nếu lúc bắt đầu phát chưa có duration thật (hoặc lệch > 8s), tự khớp lại bản LRC đúng thời lượng
+  // Khi YouTube báo thời lượng thật khác > 5s so với lúc tìm ban đầu -> tự khớp lại bản LRC đúng thời lượng
   useEffect(() => {
     if (!currentTrack?.id || !duration || duration < 15 || lyricsLoading) return;
     const prev = lyricsFetchedDurRef.current;
     if (prev.trackId === currentTrack.id && (prev.dur < 15 || Math.abs(prev.dur - duration) > 5)) {
       const lrcDur = Number(lyricsData?.lrcDuration || 0);
-      if (!lrcDur || Math.abs(lrcDur - duration) > 6) {
+      if (!lrcDur || Math.abs(lrcDur - duration) > 5) {
         loadLyrics(currentTrack, duration);
       } else {
         lyricsFetchedDurRef.current = { trackId: currentTrack.id, dur: Math.round(duration) };
@@ -160,33 +230,69 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     }
   }, [currentTrack, duration, lyricsLoading, lyricsData?.lrcDuration, loadLyrics]);
 
-  const rawParsedLyrics = useMemo(() => parseLrc(lyricsData?.syncedLyrics), [lyricsData?.syncedLyrics]);
+  // Hỗ trợ chuyển đổi nhanh giữa nhiều bản LRC đồng bộ (nếu LRCLIB có nhiều phiên bản cho bài hát)
+  const syncedCandidates = useMemo(() => {
+    if (Array.isArray(lyricsData?.candidates) && lyricsData.candidates.length > 0) {
+      return lyricsData.candidates;
+    }
+    if (lyricsData?.syncedLyrics) {
+      return [{
+        syncedLyrics: lyricsData.syncedLyrics,
+        plainLyrics: lyricsData.plainLyrics || null,
+        lrcDuration: lyricsData.lrcDuration || null,
+        source: lyricsData.source || 'LRCLIB',
+      }];
+    }
+    return [];
+  }, [lyricsData]);
 
-  // Kiểm chứng cuối cùng khi có thời lượng thực của YouTube -> chặn tuyệt đối lời trôi nhanh/sai bản nhạc
+  const activeCandidate = syncedCandidates.length
+    ? syncedCandidates[candidateIdx % syncedCandidates.length]
+    : null;
+
+  const rawParsedLyrics = useMemo(
+    () => parseLrc(activeCandidate?.syncedLyrics || lyricsData?.syncedLyrics),
+    [activeCandidate?.syncedLyrics, lyricsData?.syncedLyrics]
+  );
+
+  // Kiểm chứng cuối cùng khi có thời lượng thực của YouTube -> chặn tuyệt đối lời trôi nhanh/chậm sai bản nhạc
   const syncCheck = useMemo(() => {
     if (!rawParsedLyrics.length) return { valid: false, reason: 'none' };
+    // Nếu người dùng đã khớp 1 chạm cho bài MV này thì luôn cho chạy theo độ khớp đã lưu
+    if (Math.abs(savedTrackOffset) >= 0.05) {
+      return { valid: true, reason: 'user_synced' };
+    }
     return validateSyncedLyrics(rawParsedLyrics, {
       trackDuration: duration || currentTrack?.durationSeconds || 0,
-      lrcDuration: lyricsData?.lrcDuration || 0,
+      lrcDuration: activeCandidate?.lrcDuration || lyricsData?.lrcDuration || 0,
       tempoVariant: lyricsData?.tempoVariant || 'normal',
     });
-  }, [rawParsedLyrics, duration, currentTrack?.durationSeconds, lyricsData?.lrcDuration, lyricsData?.tempoVariant]);
+  }, [
+    rawParsedLyrics,
+    savedTrackOffset,
+    duration,
+    currentTrack?.durationSeconds,
+    activeCandidate?.lrcDuration,
+    lyricsData?.lrcDuration,
+    lyricsData?.tempoVariant,
+  ]);
 
   const parsedLyrics = syncCheck.valid ? rawParsedLyrics : [];
   const fallbackPlainLyrics = useMemo(() => {
+    if (activeCandidate?.plainLyrics) return activeCandidate.plainLyrics;
     if (lyricsData?.plainLyrics) return lyricsData.plainLyrics;
     if (lyricsData?.syncedLyrics) return extractPlainLyricsFromLrc(lyricsData.syncedLyrics);
     return null;
-  }, [lyricsData?.plainLyrics, lyricsData?.syncedLyrics]);
+  }, [activeCandidate?.plainLyrics, lyricsData?.plainLyrics, lyricsData?.syncedLyrics]);
 
   // Tự động tinh chỉnh độ khớp lời chuẩn cho cả nhạc chậm (Ballad/Slowed) lẫn nhạc nhanh
   const { autoLeadSec, tempoScale } = useMemo(() => {
     const rate = playbackRate || 1;
-    const lead = (currentTrack?.videoId ? 0.12 : 0.06) * rate;
+    const lead = (currentTrack?.videoId ? 0.15 : 0.06) * rate;
 
     let scale = 1;
     const variant = lyricsData?.tempoVariant || 'normal';
-    const lrcDur = Number(lyricsData?.lrcDuration || 0);
+    const lrcDur = Number(activeCandidate?.lrcDuration || lyricsData?.lrcDuration || 0);
     if (variant !== 'normal' && lrcDur > 20 && duration > 20) {
       const ratio = lrcDur / duration;
       if (variant === 'slowed' && ratio >= 0.68 && ratio <= 0.96) {
@@ -197,9 +303,24 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     }
 
     return { autoLeadSec: lead, tempoScale: scale };
-  }, [currentTrack?.videoId, playbackRate, lyricsData?.tempoVariant, lyricsData?.lrcDuration, duration]);
+  }, [currentTrack?.videoId, playbackRate, lyricsData?.tempoVariant, activeCandidate?.lrcDuration, lyricsData?.lrcDuration, duration]);
 
-  // Đồng hồ nội suy 60 FPS ổn định (không khởi động lại mỗi nhịp poll, không trôi khi buffering)
+  const handleCycleLyricVersion = () => {
+    if (syncedCandidates.length <= 1) return;
+    const nextIdx = (candidateIdx + 1) % syncedCandidates.length;
+    setCandidateIdx(nextIdx);
+    setSavedTrackOffset(0);
+    setTapSyncMode(false);
+    saveLyricSyncPref(trackSyncKey, { candidateIdx: nextIdx, offset: 0 });
+  };
+
+  const handleResetTrackSync = () => {
+    setSavedTrackOffset(0);
+    setTapSyncMode(false);
+    saveLyricSyncPref(trackSyncKey, { offset: 0 });
+  };
+
+  // Đồng hồ nội suy 60 FPS ổn định (bám sát tốc độ phát & tự nhớ độ khớp riêng từng bài)
   useEffect(() => {
     if (!isFullScreen || !parsedLyrics.length) {
       setActiveLineIndex(-1);
@@ -216,7 +337,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
         isPlaying && !isBuffering && prog.updatedAt > 0
           ? Math.min(0.25, Math.max(0, (performance.now() - prog.updatedAt) / 1000)) * rate
           : 0;
-      const syncedTime = (baseTime + elapsed) * tempoScale + autoLeadSec;
+      const syncedTime = (baseTime + elapsed) * tempoScale + autoLeadSec + savedTrackOffset;
 
       let lo = 0;
       let hi = parsedLyrics.length - 1;
@@ -245,7 +366,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [isFullScreen, parsedLyrics, isPlaying, isBuffering, playbackRate, autoLeadSec, tempoScale]);
+  }, [isFullScreen, parsedLyrics, isPlaying, isBuffering, playbackRate, autoLeadSec, tempoScale, savedTrackOffset]);
 
   useEffect(() => {
     if (fullScreenTab === 'lyrics' && activeLineRef.current && lyricsContainerRef.current) {
@@ -375,6 +496,13 @@ export default function FullScreenPlayer({ onOpenArtist }) {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={reloadCurrentTrack}
+            className={`p-2 rounded-full liquid-btn-ghost ${isBuffering ? 'text-amber-300 border-amber-400/30' : 'text-[#C4B5FD]'}`}
+            title="Làm mới nhanh luồng phát nếu nhạc bị đứng hoặc lag"
+          >
+            <RefreshCw className={`w-4 h-4 ${isBuffering ? 'animate-spin' : ''}`} />
+          </button>
           <button
             onClick={() => setAfkMode(true)}
             className="px-3 py-2 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-300 text-xs font-medium inline-flex items-center gap-1.5"
@@ -627,21 +755,88 @@ export default function FullScreenPlayer({ onOpenArtist }) {
 
             {!lyricsLoading && parsedLyrics.length > 0 && (
               <>
-                <div className="flex items-center justify-center">
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full liquid-glass text-[11px] uppercase tracking-wider text-[#C4B5FD]">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    <span>Tự động khớp nhạc • {lyricsData?.source}</span>
+                    <span>
+                      {Math.abs(savedTrackOffset) >= 0.05
+                        ? 'Đã khớp riêng bài này'
+                        : 'Tự động khớp nhạc'}{' '}
+                      • {activeCandidate?.source || lyricsData?.source}
+                    </span>
                   </div>
+
+                  {syncedCandidates.length > 1 && (
+                    <button
+                      onClick={handleCycleLyricVersion}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full liquid-btn-ghost text-[11px] font-medium text-[#D2D6E6]"
+                      title="Chuyển sang bản lời khác nếu bản này không khớp với video YouTube"
+                    >
+                      <Layers className="w-3 h-3 text-[#93C5FD]" />
+                      <span>
+                        Bản lời {(candidateIdx % syncedCandidates.length) + 1}/{syncedCandidates.length}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => setTapSyncMode((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                      tapSyncMode
+                        ? 'bg-emerald-500/25 border border-emerald-400/45 text-emerald-200'
+                        : 'liquid-btn-ghost text-[#D2D6E6]'
+                    }`}
+                    title="Nếu bài MV bị lệch intro, bấm rồi chạm đúng câu ca sĩ đang hát để khớp tức thì 1 lần duy nhất"
+                  >
+                    <Crosshair className="w-3 h-3" />
+                    <span>{tapSyncMode ? 'Chạm câu đang hát...' : 'Khớp 1 chạm'}</span>
+                  </button>
+
+                  {Math.abs(savedTrackOffset) >= 0.05 && (
+                    <button
+                      onClick={handleResetTrackSync}
+                      className="p-1.5 rounded-full liquid-btn-ghost text-[#9CA1B4] hover:text-white"
+                      title="Quay lại tự động khớp mặc định"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </button>
+                  )}
                 </div>
+
+                {tapSyncMode && (
+                  <p className="text-xs text-emerald-300/90 bg-emerald-500/10 border border-emerald-400/25 rounded-2xl px-3.5 py-2 max-w-md mx-auto">
+                    Chạm trực tiếp vào câu hát mà ca sĩ đang hát lúc này — hệ thống sẽ tự căn chuẩn toàn bài và lưu lại cho lần nghe sau.
+                  </p>
+                )}
+
                 <div className="space-y-4 py-4">
                   {parsedLyrics.map((line, i) => {
                     const isActive = i === activeLineIndex;
                     const isNear = Math.abs(i - activeLineIndex) <= 1;
+                    const handleLineClick = () => {
+                      if (tapSyncMode) {
+                        const prog = useProgressStore.getState();
+                        const elapsed =
+                          isPlaying && !isBuffering && prog.updatedAt > 0
+                            ? Math.min(0.25, Math.max(0, (performance.now() - prog.updatedAt) / 1000)) *
+                              (playbackRate || 1)
+                            : 0;
+                        const liveNow = (prog.currentTime || 0) + elapsed;
+                        const computedOffset = Math.round((line.time - liveNow * tempoScale - autoLeadSec) * 100) / 100;
+                        setSavedTrackOffset(computedOffset);
+                        saveLyricSyncPref(trackSyncKey, { offset: computedOffset });
+                        setTapSyncMode(false);
+                        setActiveLineIndex(i);
+                        return;
+                      }
+                      const targetSeek = (line.time - savedTrackOffset - autoLeadSec) / (tempoScale || 1);
+                      seekTo(Math.max(0, targetSeek));
+                    };
                     return (
                       <button
                         key={`${line.time}-${i}`}
                         ref={isActive ? activeLineRef : null}
-                        onClick={() => seekTo(Math.max(0, (line.time / (tempoScale || 1)) - 0.05))}
+                        onClick={handleLineClick}
                         className={`block w-full text-center px-3 transition-all duration-150 ${
                           isActive
                             ? 'text-white text-xl sm:text-2xl font-bold scale-[1.03] drop-shadow-[0_0_16px_rgba(167,139,250,0.5)]'

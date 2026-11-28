@@ -55,11 +55,16 @@ export default function ArtistsPage({ onOpenDetail }) {
       setLoading(true);
     }
 
-    const res = await musicProvider.getArtistsExplore(cat, { forceRefresh });
-    setArtists(res?.artists || []);
-    setSectionLabel(res?.label || 'Nghệ sĩ');
-    setLoading(false);
-    setRefreshing(false);
+    try {
+      const res = await musicProvider.getArtistsExplore(cat, { forceRefresh });
+      if (res) {
+        setArtists(res.artists || []);
+        setSectionLabel(res.label || 'Nghệ sĩ');
+      }
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
   // Load curated category artists with instant localStorage hydration

@@ -49,10 +49,13 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
       setLoading(true);
     }
 
-    const res = await musicProvider.getHome({ forceRefresh });
-    setData(res);
-    setLoading(false);
-    setRefreshing(false);
+    try {
+      const res = await musicProvider.getHome({ forceRefresh });
+      if (res) setData(res);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
   useEffect(() => {

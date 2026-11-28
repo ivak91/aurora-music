@@ -81,6 +81,11 @@ export function registerFadeNowHandler(fn) {
   registeredFadeNowHandler = typeof fn === 'function' ? fn : null;
 }
 
+let registeredReloadHandler = null;
+export function registerReloadHandler(fn) {
+  registeredReloadHandler = typeof fn === 'function' ? fn : null;
+}
+
 const loadJson = (key) => {
   try {
     const raw = localStorage.getItem(key);
@@ -361,6 +366,17 @@ export const usePlayerStore = create((set, get) => ({
     if (registeredSeekHandler) {
       registeredSeekHandler(clamped);
     }
+  },
+
+  reloadCurrentTrack: () => {
+    const active = get().currentTrack;
+    if (!active) return;
+    if (registeredReloadHandler) {
+      registeredReloadHandler();
+      showToast('Đang làm mới luồng phát nhạc...', 'info');
+      return;
+    }
+    set((s) => ({ isPlaying: true, isBuffering: true, playerError: null, playTrigger: s.playTrigger + 1 }));
   },
 
   playTrack: (track, list = null, openFullScreen = false) => {

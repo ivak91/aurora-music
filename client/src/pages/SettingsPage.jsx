@@ -74,7 +74,7 @@ export default function SettingsPage() {
   const setDjOutroTrim = usePlayerStore((s) => s.setDjOutroTrim);
   const fadeToNextTrack = usePlayerStore((s) => s.fadeToNextTrack);
 
-  const appVersion = window.auroraDesktop?.appVersion || '4.9.0';
+  const appVersion = window.auroraDesktop?.appVersion || '4.10.0';
   const fileInputRef = React.useRef(null);
 
   const handleExportJson = () => {

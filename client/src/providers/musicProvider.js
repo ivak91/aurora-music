@@ -176,12 +176,29 @@ class MusicProvider {
   // =========================================================================
   // Network Helpers
   // =========================================================================
+  async fetchWithTimeout(url, timeoutMs = 4500) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async wakeUpBackend() {
+    const now = Date.now();
+    if (this._lastWakePing && now - this._lastWakePing < 8 * 60 * 1000) return;
+    this._lastWakePing = now;
+    try {
+      const res = await this.fetchWithTimeout(`${this.apiBase}/api/health`, 6000);
+      if (res.ok) this.backendOnline = true;
+    } catch {}
+  }
+
   async checkBackend() {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(`${this.apiBase}/api/health`, { signal: controller.signal });
-      clearTimeout(timer);
+      const res = await this.fetchWithTimeout(`${this.apiBase}/api/health`, 5000);
       if (res.ok) {
         this.backendOnline = true;
         return await res.json();
@@ -195,7 +212,7 @@ class MusicProvider {
   async getAudiusHost() {
     if (this.audiusHost) return this.audiusHost;
     try {
-      const res = await fetch('https://api.audius.co');
+      const res = await this.fetchWithTimeout('https://api.audius.co', 4000);
       const json = await res.json();
       if (json?.data?.length) {
         this.audiusHost = json.data[0];
@@ -223,7 +240,7 @@ class MusicProvider {
     };
   }
 
-  async fetchJson(path, timeoutMs = 18000) {
+  async fetchJson(path, timeoutMs = 9500) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -417,7 +434,7 @@ class MusicProvider {
     const hit = this.readMem(memKey, SESSION_CACHE_MS);
     if (hit) return hit;
     try {
-      const data = await this.fetchJson(`/api/suggestions?q=${encodeURIComponent(cleanQ)}`, 6000);
+      const data = await this.fetchJson(`/api/suggestions?q=${encodeURIComponent(cleanQ)}`, 4000);
       const suggestions = data.suggestions || [];
       this.writeMem(memKey, suggestions);
       return suggestions;
@@ -595,13 +612,12 @@ class MusicProvider {
     return hit / Math.max(ta.length, tb.length);
   }
 
-  pickBestLrcCandidate(list, cleanTitle, cleanArtist, targetDuration = 0, tempoVariant = 'normal') {
-    if (!Array.isArray(list) || !list.length) return null;
+  rankLrcCandidates(list, cleanTitle, cleanArtist, targetDuration = 0, tempoVariant = 'normal') {
+    if (!Array.isArray(list) || !list.length) return { syncedList: [], bestPlain: null };
     const normTitle = normalizeSearchText(cleanTitle);
     const normArtist = normalizeSearchText(cleanArtist);
 
-    let bestSynced = null;
-    let bestSyncedScore = -Infinity;
+    const syncedScored = [];
     let bestPlain = null;
     let bestPlainScore = -Infinity;
 
@@ -613,7 +629,6 @@ class MusicProvider {
       const tName = normalizeSearchText(rawTrackName);
       const aName = normalizeSearchText(rawArtistName);
 
-      // Require real title match so unrelated songs never slip through
       const titleOverlap = this.computeTokenOverlap(cleanTitle, rawTrackName);
       const titleExact = Boolean(normTitle && tName && normTitle === tName);
       const titleContained = Boolean(
@@ -623,21 +638,20 @@ class MusicProvider {
         continue;
       }
 
-      // Skip Speed-Up / Remix / TikTok / Karaoke LRC entries when playing normal tracks
       if (this.isVariantMismatchTitle(`${rawTrackName} ${item.albumName || ''}`, tempoVariant)) {
         continue;
       }
 
       let baseScore = 0;
-      if (titleExact) baseScore += 300;
-      else if (titleContained) baseScore += 180;
+      if (titleExact) baseScore += 320;
+      else if (titleContained) baseScore += 190;
       else baseScore += Math.round(titleOverlap * 200);
 
       if (normArtist && aName) {
-        if (aName === normArtist) baseScore += 220;
-        else if (aName.includes(normArtist) || normArtist.includes(aName)) baseScore += 140;
+        if (aName === normArtist) baseScore += 240;
+        else if (aName.includes(normArtist) || normArtist.includes(aName)) baseScore += 150;
         else if (this.computeTokenOverlap(cleanArtist, rawArtistName) >= 0.4) baseScore += 80;
-        else baseScore -= 90;
+        else baseScore -= 110;
       }
 
       const itemDur = Number(item.duration) || 0;
@@ -645,23 +659,21 @@ class MusicProvider {
       if (targetDuration > 15 && itemDur > 15) {
         if (tempoVariant === 'normal') {
           const diff = Math.abs(itemDur - targetDuration);
-          if (diff <= 1.5) durationScore = 520;
-          else if (diff <= 3.5) durationScore = 380;
-          else if (diff <= 7) durationScore = 220;
-          else if (diff <= 12) durationScore = 80;
-          else if (diff <= 16) durationScore = -40;
-          else durationScore = -diff * 40;
+          if (diff <= 1.5) durationScore = 700;
+          else if (diff <= 3.5) durationScore = 480;
+          else if (diff <= 6) durationScore = 260;
+          else if (diff <= 8) durationScore = 100;
+          else durationScore = -diff * 45;
         } else {
           const ratio = itemDur / targetDuration;
           const validSlowed = tempoVariant === 'slowed' && ratio >= 0.68 && ratio <= 0.96;
           const validSpeedup = tempoVariant === 'speedup' && ratio >= 1.04 && ratio <= 1.42;
-          durationScore = validSlowed || validSpeedup ? 320 : -Math.abs(itemDur - targetDuration) * 12;
+          durationScore = validSlowed || validSpeedup ? 360 : -Math.abs(itemDur - targetDuration) * 14;
         }
       }
 
       const totalScore = baseScore + durationScore;
 
-      // Validate synced lyrics timestamps before allowing auto-scroll
       if (item.syncedLyrics) {
         const parsed = parseLrc(item.syncedLyrics);
         const check = validateSyncedLyrics(parsed, {
@@ -669,34 +681,53 @@ class MusicProvider {
           lrcDuration: itemDur,
           tempoVariant,
         });
-        if (check.valid && totalScore > bestSyncedScore) {
-          bestSyncedScore = totalScore;
-          bestSynced = item;
+        if (check.valid && totalScore >= 120) {
+          syncedScored.push({
+            score: totalScore,
+            syncedLyrics: item.syncedLyrics,
+            plainLyrics: item.plainLyrics || extractPlainLyricsFromLrc(item.syncedLyrics),
+            lrcDuration: itemDur || null,
+            label: itemDur ? `${Math.floor(itemDur / 60)}:${String(Math.round(itemDur % 60)).padStart(2, '0')}` : '',
+            source: 'LRCLIB',
+          });
         }
       }
 
-      // Always track best plain lyrics fallback (even if synced timestamps don't match this edit)
       const plainText = item.plainLyrics || extractPlainLyricsFromLrc(item.syncedLyrics);
       if (plainText && baseScore > bestPlainScore) {
         bestPlainScore = baseScore;
-        bestPlain = { ...item, plainLyrics: plainText };
+        bestPlain = {
+          plainLyrics: plainText,
+          lrcDuration: itemDur || null,
+          source: 'LRCLIB',
+        };
       }
     }
 
-    if (bestSynced && bestSyncedScore >= 80) {
-      return { item: bestSynced, isSyncedValid: true };
+    // Sort by best score & deduplicate near-identical LRC entries
+    syncedScored.sort((a, b) => b.score - a.score);
+    const uniqueSynced = [];
+    const seenSig = new Set();
+    for (const c of syncedScored) {
+      const sig = `${Math.round((c.lrcDuration || 0) / 2)}:${c.syncedLyrics.slice(0, 80)}`;
+      if (!seenSig.has(sig)) {
+        seenSig.add(sig);
+        uniqueSynced.push(c);
+      }
+      if (uniqueSynced.length >= 4) break;
     }
-    if (bestPlain && bestPlainScore >= 120) {
-      return { item: bestPlain, isSyncedValid: false };
-    }
-    return null;
+
+    return {
+      syncedList: uniqueSynced,
+      bestPlain: bestPlainScore >= 120 ? bestPlain : null,
+    };
   }
 
   async getLyrics(track, actualDuration = 0) {
     if (!track) return { found: false };
     const targetDur = Math.round(Number(actualDuration) || Number(track.durationSeconds) || 0);
     const durBucket = targetDur > 0 ? Math.round(targetDur / 4) * 4 : 0;
-    const memKey = `lyrics_v3:${track.id || track.videoId || track.title}:${durBucket}`;
+    const memKey = `lyrics_v4:${track.id || track.videoId || track.title}:${durBucket}`;
     const hit = this.readMem(memKey, LYRICS_CACHE_MS);
     if (hit) return hit;
 
@@ -704,65 +735,52 @@ class MusicProvider {
       const { cleanTitle, cleanArtist } = this.cleanLyricsQuery(track.title, track.artist);
       const tempoVariant = this.detectTempoVariant(track.title);
 
-      // 1. Exact LRCLIB /api/get match when real duration is known
+      // Run exact /api/get and all /api/search variations IN PARALLEL (3x faster, never hangs)
+      const tasks = [];
       if (cleanTitle && cleanArtist && targetDur > 15 && tempoVariant === 'normal') {
-        try {
-          const exactParams = new URLSearchParams({
-            track_name: cleanTitle,
-            artist_name: cleanArtist,
-            duration: String(targetDur),
-          });
-          const res = await fetch(`https://lrclib.net/api/get?${exactParams.toString()}`);
-          if (res.ok) {
-            const exact = await res.json();
-            if (exact?.syncedLyrics) {
-              const parsed = parseLrc(exact.syncedLyrics);
-              const check = validateSyncedLyrics(parsed, {
-                trackDuration: targetDur,
-                lrcDuration: Number(exact.duration) || targetDur,
-                tempoVariant,
-              });
-              if (check.valid) {
-                const found = {
-                  found: true,
-                  syncedLyrics: exact.syncedLyrics,
-                  plainLyrics: exact.plainLyrics || extractPlainLyricsFromLrc(exact.syncedLyrics),
-                  lrcDuration: Number(exact.duration) || targetDur,
-                  tempoVariant,
-                  source: 'LRCLIB',
-                };
-                this.writeMem(memKey, found);
-                return found;
-              }
-            }
-          }
-        } catch {}
+        const exactParams = new URLSearchParams({
+          track_name: cleanTitle,
+          artist_name: cleanArtist,
+          duration: String(targetDur),
+        });
+        tasks.push(
+          this.fetchWithTimeout(`https://lrclib.net/api/get?${exactParams.toString()}`, 4500)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => (data ? [data] : []))
+            .catch(() => [])
+        );
       }
 
-      // 2. Collect candidates across ALL query variations (never break early on a bad match)
-      const collected = [];
-      const seenIds = new Set();
       const queries = [];
       if (cleanTitle && cleanArtist) queries.push(`${cleanTitle} ${cleanArtist}`);
       if (cleanTitle) queries.push(cleanTitle);
 
       for (const q of queries) {
         if (!q.trim()) continue;
-        try {
-          const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
-          if (!res.ok) continue;
-          const list = await res.json();
-          for (const item of Array.isArray(list) ? list : []) {
-            const idKey = item?.id ?? `${item?.trackName}|${item?.artistName}|${item?.duration}`;
-            if (!seenIds.has(idKey)) {
-              seenIds.add(idKey);
-              collected.push(item);
-            }
-          }
-        } catch {}
+        tasks.push(
+          this.fetchWithTimeout(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, 4500)
+            .then((r) => (r.ok ? r.json() : []))
+            .then((list) => (Array.isArray(list) ? list : []))
+            .catch(() => [])
+        );
       }
 
-      const picked = this.pickBestLrcCandidate(
+      const settled = await Promise.allSettled(tasks);
+      const collected = [];
+      const seenIds = new Set();
+      for (const res of settled) {
+        if (res.status !== 'fulfilled' || !Array.isArray(res.value)) continue;
+        for (const item of res.value) {
+          if (!item) continue;
+          const idKey = item.id ?? `${item.trackName}|${item.artistName}|${item.duration}`;
+          if (!seenIds.has(idKey)) {
+            seenIds.add(idKey);
+            collected.push(item);
+          }
+        }
+      }
+
+      const { syncedList, bestPlain } = this.rankLrcCandidates(
         collected,
         cleanTitle,
         cleanArtist,
@@ -770,20 +788,22 @@ class MusicProvider {
         tempoVariant
       );
 
-      if (picked?.isSyncedValid && picked.item?.syncedLyrics) {
+      if (syncedList.length > 0) {
+        const primary = syncedList[0];
         const found = {
           found: true,
-          syncedLyrics: picked.item.syncedLyrics,
-          plainLyrics: picked.item.plainLyrics || extractPlainLyricsFromLrc(picked.item.syncedLyrics),
-          lrcDuration: Number(picked.item.duration) || null,
+          syncedLyrics: primary.syncedLyrics,
+          plainLyrics: primary.plainLyrics,
+          lrcDuration: primary.lrcDuration,
+          candidates: syncedList,
           tempoVariant,
-          source: 'LRCLIB',
+          source: primary.source,
         };
         this.writeMem(memKey, found);
         return found;
       }
 
-      // 3. Backend /api/lyrics fallback — validate synced timestamps strictly before accepting
+      // Fallback: Backend /api/lyrics (fast 5.5s timeout, strictly validated)
       try {
         const params = new URLSearchParams({
           title: cleanTitle || track.title || '',
@@ -791,7 +811,7 @@ class MusicProvider {
         });
         if (track.videoId) params.set('video_id', track.videoId);
         if (targetDur > 0) params.set('duration', String(targetDur));
-        const backendResult = await this.fetchJson(`/api/lyrics?${params.toString()}`, 10000);
+        const backendResult = await this.fetchJson(`/api/lyrics?${params.toString()}`, 5500);
         if (backendResult?.found) {
           let synced = backendResult.syncedLyrics || null;
           let plain = backendResult.plainLyrics || null;
@@ -817,6 +837,9 @@ class MusicProvider {
               syncedLyrics: synced,
               plainLyrics: plain,
               lrcDuration: Number(backendResult.duration || backendResult.lrcDuration || 0) || null,
+              candidates: synced
+                ? [{ syncedLyrics: synced, plainLyrics: plain, lrcDuration: Number(backendResult.duration || 0) || null, source: backendResult.source || 'Aurora' }]
+                : [],
               tempoVariant,
               syncDisabledReason,
               source: backendResult.source || 'Aurora',
@@ -827,13 +850,14 @@ class MusicProvider {
         }
       } catch {}
 
-      // 4. Clean static lyrics fallback (never let mismatched timestamps scroll wildly)
-      if (picked?.item?.plainLyrics) {
+      // Clean static lyrics fallback
+      if (bestPlain?.plainLyrics) {
         const found = {
           found: true,
           syncedLyrics: null,
-          plainLyrics: picked.item.plainLyrics,
-          lrcDuration: Number(picked.item.duration) || null,
+          plainLyrics: bestPlain.plainLyrics,
+          lrcDuration: bestPlain.lrcDuration,
+          candidates: [],
           tempoVariant,
           syncDisabledReason: 'duration_mismatch',
           source: 'LRCLIB',

@@ -179,20 +179,20 @@ export function validateSyncedLyrics(
   const metaDur = Number(lrcDuration) || 0;
 
   if (tempoVariant === 'normal' && realDur >= 40) {
-    // 2. Reject wrong-version / MV-intro-mismatched LRC when duration differs significantly
-    if (metaDur >= 40 && Math.abs(metaDur - realDur) > 16) {
+    // 2. Tighter duration check: reject > 8s mismatch so MV-intro / edited cuts never run 10-15s early or late
+    if (metaDur >= 40 && Math.abs(metaDur - realDur) > 8) {
       return { valid: false, reason: 'duration_mismatch' };
     }
-    // 3. Reject short-cut / TikTok / speed-up LRC that finishes before the first half of the song
-    if (realDur >= 60 && lastTime < realDur * 0.48) {
+    // 3. Reject short-cut / TikTok / speed-up LRC that finishes too early compared to real audio
+    if (realDur >= 60 && lastTime < realDur * 0.55) {
       return { valid: false, reason: 'short_coverage' };
     }
-    // 4. Reject LRC whose timestamps run far past the actual audio duration
-    if (lastTime > realDur + 20) {
+    // 4. Reject LRC whose timestamps run past the actual audio duration (often MV LRC played on Audio track)
+    if (lastTime > realDur + 4) {
       return { valid: false, reason: 'overflow_duration' };
     }
-    // 5. Reject if singing supposedly only starts after 60% of the song
-    if (firstTime > realDur * 0.6) {
+    // 5. Reject if singing supposedly only starts after 55% of the song
+    if (firstTime > realDur * 0.55) {
       return { valid: false, reason: 'invalid_start' };
     }
   }

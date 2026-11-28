@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import {
   persistPlayerSession,
   registerFadeNowHandler,
+  registerReloadHandler,
   registerSeekHandler,
   usePlayerStore,
 } from '../stores/usePlayerStore';
@@ -84,7 +85,10 @@ export default function PlayerEngine() {
   const audioRef = useRef(null);
   const loadedTrackKeyRef = useRef('');
   const stallCountRef = useRef(0);
+  const recoveryStageRef = useRef(0); // 0 = healthy, 1 = nudged, 2 = reloaded/deck-flipped
   const lastProgressTimeRef = useRef(0);
+  const lastGoodTimeRef = useRef(0);
+  const djIncomingCheckTimerRef = useRef(null);
 
   const getActiveDeck = () => decksRef.current[activeDeckIdxRef.current];
   const getStandbyDeck = () => decksRef.current[1 - activeDeckIdxRef.current];
@@ -94,6 +98,10 @@ export default function PlayerEngine() {
     if (mixRafRef.current) {
       cancelAnimationFrame(mixRafRef.current);
       mixRafRef.current = null;
+    }
+    if (djIncomingCheckTimerRef.current) {
+      clearTimeout(djIncomingCheckTimerRef.current);
+      djIncomingCheckTimerRef.current = null;
     }
     const wasMixing = isMixingRef.current;
     isMixingRef.current = false;
@@ -115,6 +123,55 @@ export default function PlayerEngine() {
       try {
         getActiveDeck()?.setVolume?.(targetVol);
       } catch {}
+    }
+  };
+
+  /** Khôi phục luồng phát tức thì (tự đổi sang Deck dự phòng sạch nếu Deck chính đang treo) */
+  const hardRecoverActiveTrack = (resumeSeconds = null) => {
+    const store = usePlayerStore.getState();
+    const active = store.currentTrack;
+    if (!active) return;
+
+    cancelDJMix(false);
+    stallCountRef.current = 0;
+
+    if (active.videoId) {
+      const targetSec = Math.max(
+        0,
+        typeof resumeSeconds === 'number' && Number.isFinite(resumeSeconds)
+          ? resumeSeconds
+          : lastGoodTimeRef.current || useProgressStore.getState().currentTime || 0
+      );
+
+      // Nếu Deck dự phòng đã sẵn sàng, đổi hẳn sang Deck dự phòng để thoát khỏi iframe bị treo
+      const standbyIdx = 1 - activeDeckIdxRef.current;
+      if (deckReadyRef.current[standbyIdx] && decksRef.current[standbyIdx]) {
+        try {
+          getActiveDeck()?.stopVideo?.();
+          getActiveDeck()?.setVolume?.(0);
+        } catch {}
+        activeDeckIdxRef.current = standbyIdx;
+      }
+
+      const freshDeck = getActiveDeck();
+      if (freshDeck?.loadVideoById) {
+        cuedNextVideoIdRef.current = null;
+        loadedTrackKeyRef.current = `${active.id}:${store.playTrigger}`;
+        try {
+          freshDeck.setVolume?.(store.isMuted ? 0 : store.volume);
+          freshDeck.setPlaybackRate?.(store.playbackRate || 1);
+          freshDeck.loadVideoById({
+            videoId: active.videoId,
+            startSeconds: targetSec,
+            suggestedQuality: 'small',
+          });
+        } catch {}
+      }
+    } else if (active.streamUrl && audioRef.current) {
+      const targetSec = audioRef.current.currentTime || 0;
+      audioRef.current.src = active.streamUrl;
+      audioRef.current.currentTime = targetSec;
+      audioRef.current.play().catch(() => {});
     }
   };
 
@@ -173,7 +230,26 @@ export default function PlayerEngine() {
 
     // Đánh dấu track key đã được DJ Mix nạp sẵn để useEffect không gọi loadVideoById lại
     loadedTrackKeyRef.current = `${nextTrack.id}:${store.playTrigger}`;
+    recoveryStageRef.current = 0;
+    lastGoodTimeRef.current = 0;
     store.commitDJTransition(nextTrack, nextInfo.index);
+
+    // Chống treo Deck B khi DJ Mix: nếu sau 2.2s Deck mới vẫn chưa phát, nạp lại trực tiếp để không bị im lặng
+    if (djIncomingCheckTimerRef.current) clearTimeout(djIncomingCheckTimerRef.current);
+    djIncomingCheckTimerRef.current = setTimeout(() => {
+      try {
+        if (activeDeckIdxRef.current !== incomingIdx) return;
+        const st = incoming.getPlayerState?.();
+        const curT = incoming.getCurrentTime?.() || 0;
+        if (st !== 1 && curT < 0.2 && usePlayerStore.getState().isPlaying) {
+          incoming.loadVideoById?.({
+            videoId: nextTrack.videoId,
+            startSeconds: 0,
+            suggestedQuality: 'small',
+          });
+        }
+      } catch {}
+    }, 2200);
 
     const startTime = performance.now();
     const step = (now) => {
@@ -228,8 +304,14 @@ export default function PlayerEngine() {
       return startDJCrossfade(nextInfo, quickSec);
     });
 
+    registerReloadHandler(() => {
+      recoveryStageRef.current = 0;
+      hardRecoverActiveTrack();
+    });
+
     return () => {
       registerFadeNowHandler(null);
+      registerReloadHandler(null);
     };
   }, []);
 
@@ -369,6 +451,8 @@ export default function PlayerEngine() {
     if (!currentTrack) return;
     const key = `${currentTrack.id}:${playTrigger}`;
     stallCountRef.current = 0;
+    recoveryStageRef.current = 0;
+    lastGoodTimeRef.current = 0;
 
     if (currentTrack.videoId) {
       if (audioRef.current) {
@@ -519,31 +603,46 @@ export default function PlayerEngine() {
         if (active.videoId && isActiveDeckReady()) {
           const activeDeck = getActiveDeck();
           const loadedVid = activeDeck.getVideoData?.()?.video_id;
-          // Tránh đọc nhầm thời gian/thời lượng của bài cũ trong lúc YouTube đang chuyển video mới
-          if (loadedVid && loadedVid !== active.videoId) return;
+          const isVideoMismatch = Boolean(loadedVid && loadedVid !== active.videoId);
+
+          if (isVideoMismatch) {
+            // Không thoát im lặng! Tăng bộ đếm treo để tự nạp lại nhanh nếu YouTube bị kẹt lúc chuyển video
+            stallCountRef.current += intervalMs;
+            if (stallCountRef.current >= 3200) {
+              hardRecoverActiveTrack(0);
+            }
+            return;
+          }
 
           const cur = activeDeck.getCurrentTime?.() || 0;
           const dur = activeDeck.getDuration?.() || active.durationSeconds || 0;
           const state = activeDeck.getPlayerState?.();
+          const progressed = Math.abs(cur - lastProgressTimeRef.current) >= 0.03;
 
-          // Watchdog: detect if player is stuck in BUFFERING/UNSTARTED with frozen time
-          if (!isMixingRef.current && (state === 3 || state === -1)) {
-            if (Math.abs(cur - lastProgressTimeRef.current) < 0.05) {
-              stallCountRef.current += intervalMs;
-              if (stallCountRef.current >= 10000 && stallCountRef.current < 11200) {
-                activeDeck.playVideo?.();
-              } else if (stallCountRef.current >= 18000) {
-                stallCountRef.current = 0;
-                showToast('Bài hát tải quá lâu, đang tự khôi phục...', 'info');
-                if (store.queue.length > 1) {
-                  store.nextTrack(true);
-                } else {
-                  activeDeck.loadVideoById({
-                    videoId: active.videoId,
-                    startSeconds: cur,
-                    suggestedQuality: 'small',
-                  });
-                }
+          if (state === 1 && progressed) {
+            stallCountRef.current = 0;
+            recoveryStageRef.current = 0;
+            lastGoodTimeRef.current = cur;
+            // Tự gỡ cờ buffering nếu YouTube quên bắn sự kiện PLAYING -> giữ đồng hồ lời 60 FPS không bị đứng
+            if (store.isBuffering) store.setBuffering(false);
+          } else if (!isMixingRef.current && (state === 3 || state === -1 || state === 5 || (state === 1 && !progressed))) {
+            // Turbo Anti-Freeze Watchdog: 2.5s kích nhẹ -> 5.0s đổi Deck nạp lại -> 9.0s bỏ qua bài lỗi
+            stallCountRef.current += intervalMs;
+            if (stallCountRef.current >= 2500 && recoveryStageRef.current < 1) {
+              recoveryStageRef.current = 1;
+              activeDeck.playVideo?.();
+            } else if (stallCountRef.current >= 5000 && recoveryStageRef.current < 2) {
+              recoveryStageRef.current = 2;
+              hardRecoverActiveTrack(lastGoodTimeRef.current || cur);
+            } else if (stallCountRef.current >= 9000) {
+              stallCountRef.current = 0;
+              recoveryStageRef.current = 0;
+              if (store.queue.length > 1) {
+                showToast('Bài hát bị treo, đang tự chuyển bài kế tiếp...', 'info');
+                store.nextTrack(true);
+              } else {
+                showToast('Đang tự làm mới luồng phát nhạc...', 'info');
+                hardRecoverActiveTrack(lastGoodTimeRef.current || cur);
               }
             }
           } else {
