@@ -61,7 +61,7 @@ async def add_cache_control_headers(request: Request, call_next):
         path = request.url.path
         if path in ("/api/home", "/api/vietnam/discovery"):
             response.headers["Cache-Control"] = "public, max-age=600, stale-while-revalidate=1800"
-        elif path in ("/api/artists/explore", "/api/recommendations/mood-mix"):
+        elif path == "/api/artists/explore":
             response.headers["Cache-Control"] = "public, max-age=1800, stale-while-revalidate=3600"
         elif path.startswith(("/api/artist/", "/api/album/", "/api/playlist/", "/api/track/")):
             response.headers["Cache-Control"] = "public, max-age=900, stale-while-revalidate=1800"
@@ -120,7 +120,6 @@ vn_cache = HybridCache("vn", maxsize=8, ttl=1800)             # 30 min
 search_cache = HybridCache("search", maxsize=160, ttl=600)    # 10 min
 detail_cache = HybridCache("detail", maxsize=140, ttl=3600)   # 1 hour
 lyrics_cache = HybridCache("lyrics", maxsize=300, ttl=86400)  # 24 hours
-mix_cache = HybridCache("mix", maxsize=40, ttl=900)           # 15 min
 
 
 GOOGLE_IMG_HOSTS = (
@@ -957,104 +956,6 @@ def fetch_ytm_lyrics_for_video(video_id: str) -> Optional[Dict[str, Any]]:
     except Exception:
         return None
     return None
-
-
-MOOD_QUERY_MAP = {
-    "auto": ("Tự động theo gu của bạn", ["Nhạc Việt thịnh hành hay nhất", "V-Pop Indie chill mới nhất"]),
-    "chill": ("Chill & Thư giãn", ["Nhạc chill thư giãn nhẹ nhàng Việt Nam", "Lofi acoustic chill Việt Nam"]),
-    "energy": ("Sôi động & Remix", ["Nhạc trẻ Remix TikTok Vinahouse sôi động", "EDM DJ Nonstop Việt Nam"]),
-    "sad": ("Buồn & Tâm trạng", ["Nhạc buồn tâm trạng Ballad Việt Nam", "Nhạc sâu lắng thất tình hay nhất"]),
-    "focus": ("Đêm khuya & Tập trung", ["Lofi chill tập trung học bài đêm khuya", "Nhạc không lời piano lofi chill"]),
-    "rap": ("Rap & Hip-Hop", ["Rap Việt hit mới nhất underground", "Melodic Rap Việt Nam MCK Obito Low G"]),
-}
-
-
-def fetch_watch_tracks(video_id: str, limit: int = 10) -> List[Dict[str, Any]]:
-    try:
-        watch = ytm.get_watch_playlist(videoId=video_id, limit=limit) or {}
-        raw = watch.get("tracks") or []
-        return [t for t in (normalize_track(x) for x in raw) if t]
-    except Exception:
-        return []
-
-
-@app.get("/api/recommendations/mood-mix")
-@limiter.limit(RATE_LIMIT)
-def get_mood_mix(
-    request: Request,
-    mood: str = Query("auto", pattern="^(auto|chill|energy|sad|focus|rap)$"),
-    seeds: str = Query("", description="Comma-separated YouTube videoIds from user history"),
-    artists: str = Query("", description="Comma-separated favorite/recent artist names"),
-):
-    """Tự động mix nhạc và đề xuất bài hát theo lịch sử nghe + tâm trạng người nghe."""
-    seed_ids = [s.strip() for s in seeds.split(",") if s.strip() and len(s.strip()) == 11][:3]
-    artist_names = [a.strip() for a in artists.split(",") if a.strip()][:2]
-
-    cache_key = f"{mood}:{','.join(seed_ids)}:{','.join(a.lower() for a in artist_names)}"
-    cached = mix_cache.get(cache_key)
-    if cached:
-        return cached
-
-    mood_label, mood_queries = MOOD_QUERY_MAP.get(mood, MOOD_QUERY_MAP["auto"])
-
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        seed_futures = [pool.submit(fetch_watch_tracks, vid, 10) for vid in seed_ids]
-
-        # Build mood-aligned queries (blend user's top artist with mood when available)
-        queries_to_run = []
-        if artist_names and mood != "focus":
-            mood_hint = {
-                "auto": "",
-                "chill": "chill acoustic",
-                "energy": "remix",
-                "sad": "ballad buồn",
-                "rap": "rap",
-            }.get(mood, "")
-            q_artist = f"{artist_names[0]} {mood_hint}".strip()
-            queries_to_run.append(q_artist)
-        queries_to_run.extend(mood_queries[:2])
-
-        search_futures = [pool.submit(safe_search, q, "songs", 10) for q in queries_to_run[:2]]
-
-        seed_lists = [safe_future(f) for f in seed_futures]
-        mood_lists = [
-            [t for t in (normalize_track(x) for x in safe_future(f)) if t]
-            for f in search_futures
-        ]
-
-    # Interleave seed radio tracks and mood tracks so the Auto-Mix feels smooth & varied
-    mixed = []
-    seen_ids = set(seed_ids)
-    all_buckets = [b for b in (seed_lists + mood_lists) if b]
-
-    max_len = max((len(b) for b in all_buckets), default=0)
-    for i in range(max_len):
-        for bucket in all_buckets:
-            if i < len(bucket):
-                track = bucket[i]
-                tid = track.get("id") or track.get("videoId")
-                if tid and tid not in seen_ids:
-                    seen_ids.add(tid)
-                    mixed.append(track)
-                    if len(mixed) >= 20:
-                        break
-        if len(mixed) >= 20:
-            break
-
-    subtitle = (
-        f"Gợi ý từ {len(seed_ids)} bài bạn vừa nghe • {mood_label}"
-        if seed_ids
-        else f"Gợi ý chọn lọc theo tâm trạng • {mood_label}"
-    )
-
-    result = {
-        "mood": mood,
-        "label": mood_label,
-        "subtitle": subtitle,
-        "tracks": mixed[:20],
-    }
-    mix_cache.set(cache_key, result)
-    return result
 
 
 @app.get("/api/track/{video_id}")

@@ -249,12 +249,6 @@ export const usePlayerStore = create((set, get) => ({
       return;
     }
     if (!queue.length) return;
-    if (repeat === 'one' && fromAutoEnd) {
-      get().seekTo(0);
-      set({ isPlaying: true });
-      return;
-    }
-
     let nextIdx = currentIndex + 1;
     if (shuffle && queue.length > 1) {
       let randIdx = Math.floor(Math.random() * queue.length);
