@@ -4,6 +4,8 @@ import { useLibraryStore } from '../stores/useLibraryStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import TrackRow from '../components/TrackRow';
 import MediaCard from '../components/MediaCard';
+import HdImage from '../components/HdImage';
+import AuroraStats from '../components/AuroraStats';
 
 export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPlaylist }) {
   const [tab, setTab] = useState('playlists');
@@ -14,6 +16,7 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
   const savedAlbums = useLibraryStore((s) => s.savedAlbums);
   const deletePlaylist = useLibraryStore((s) => s.deletePlaylist);
   const playList = usePlayerStore((s) => s.playList);
+  const playTrack = usePlayerStore((s) => s.playTrack);
 
   return (
     <div className="space-y-6 pb-10">
@@ -32,6 +35,7 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
           { id: 'playlists', label: `Playlist (${playlists.length})` },
           { id: 'favorites', label: `Yêu thích (${favorites.length})` },
           { id: 'history', label: `Lịch sử (${history.length})` },
+          { id: 'stats', label: 'Thống kê (Stats)' },
           { id: 'artists', label: `Nghệ sĩ (${followedArtists.length})` },
           { id: 'albums', label: `Album (${savedAlbums.length})` },
         ].map((t) => (
@@ -117,6 +121,14 @@ export default function LibraryPage({ onOpenDetail, onCreatePlaylist, onAddToPla
             </div>
           )}
         </div>
+      )}
+
+      {tab === 'stats' && (
+        <AuroraStats
+          history={history}
+          onPlayTrack={(track) => playTrack(track, history)}
+          HdImageComponent={HdImage}
+        />
       )}
 
       {tab === 'artists' && (

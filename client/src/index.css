@@ -414,6 +414,40 @@ html[data-perf="ultra"] .liquid-card {
 }
 
 
+
+/* =========================================================
+   Apple Music-Style Cover Slide Transition (DJ Mix / Next / Prev)
+   ========================================================= */
+@keyframes coverSlideNext {
+  0% {
+    opacity: 0;
+    transform: translateX(26px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes coverSlidePrev {
+  0% {
+    opacity: 0;
+    transform: translateX(-26px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.animate-cover-slide-next {
+  animation: coverSlideNext 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-cover-slide-prev {
+  animation: coverSlidePrev 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* LITE / ECO FULL-WEB MODE: Strip all blur, shadows, gradients, transitions & animations */
 html[data-perf="lite"],
 html[data-perf="lite"] body,

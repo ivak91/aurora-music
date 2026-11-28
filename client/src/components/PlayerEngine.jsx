@@ -51,19 +51,140 @@ export default function PlayerEngine() {
   const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
   const sleepTimerEnd = usePlayerStore((s) => s.sleepTimerEnd);
 
-  const ytPlayerRef = useRef(null);
-  const ytReadyRef = useRef(false);
+  // Dual-Deck YouTube IFrame Refs (Deck A = 0, Deck B = 1)
+  const decksRef = useRef([null, null]);
+  const deckReadyRef = useRef([false, false]);
+  const activeDeckIdxRef = useRef(0);
+
+  // DJ Mix transition refs
+  const isMixingRef = useRef(false);
+  const mixRafRef = useRef(null);
+  const cuedNextVideoIdRef = useRef(null);
+
+  // Direct Audio fallback & Watchdog refs
   const audioRef = useRef(null);
   const loadedTrackKeyRef = useRef('');
   const stallCountRef = useRef(0);
   const lastProgressTimeRef = useRef(0);
 
+  const getActiveDeck = () => decksRef.current[activeDeckIdxRef.current];
+  const getStandbyDeck = () => decksRef.current[1 - activeDeckIdxRef.current];
+  const isActiveDeckReady = () => Boolean(deckReadyRef.current[activeDeckIdxRef.current] && getActiveDeck());
+
+  const cancelDJMix = (restoreVolume = true) => {
+    if (mixRafRef.current) {
+      cancelAnimationFrame(mixRafRef.current);
+      mixRafRef.current = null;
+    }
+    const wasMixing = isMixingRef.current;
+    isMixingRef.current = false;
+
+    const standby = getStandbyDeck();
+    if (standby) {
+      try {
+        standby.stopVideo?.();
+        standby.setVolume?.(0);
+      } catch {}
+    }
+
+    if (restoreVolume && wasMixing) {
+      const store = usePlayerStore.getState();
+      const targetVol = store.isMuted ? 0 : store.volume;
+      try {
+        getActiveDeck()?.setVolume?.(targetVol);
+      } catch {}
+    }
+  };
+
+  /**
+   * Bắt đầu chuyển bài kiểu DJ Mix:
+   * - Deck mới (standby) phát đè trực tiếp lên Deck cũ (outgoing).
+   * - Đường cong Equal-Power (cos / sin) giữ âm lượng tổng luôn 100%, mượt không hụt tiếng.
+   */
+  const startDJCrossfade = (nextInfo) => {
+    const store = usePlayerStore.getState();
+    if (isMixingRef.current || !nextInfo?.track?.videoId) return false;
+
+    const outgoingIdx = activeDeckIdxRef.current;
+    const incomingIdx = 1 - outgoingIdx;
+    const outgoing = decksRef.current[outgoingIdx];
+    const incoming = decksRef.current[incomingIdx];
+
+    if (!outgoing || !incoming || !deckReadyRef.current[incomingIdx]) {
+      return false;
+    }
+
+    isMixingRef.current = true;
+    const nextTrack = nextInfo.track;
+    const mixMs = Math.max(2000, Math.min(12000, (store.djMixDuration || 6) * 1000));
+    const targetVol = store.isMuted ? 0 : store.volume;
+
+    try {
+      incoming.setVolume?.(0);
+      incoming.setPlaybackRate?.(store.playbackRate || 1);
+      if (cuedNextVideoIdRef.current === nextTrack.videoId) {
+        incoming.playVideo?.();
+      } else {
+        incoming.loadVideoById?.({
+          videoId: nextTrack.videoId,
+          startSeconds: 0,
+          suggestedQuality: 'small',
+        });
+      }
+    } catch {
+      isMixingRef.current = false;
+      return false;
+    }
+
+    // Chuyển Deck chính sang Deck mới & báo store cập nhật UI + trượt ảnh bìa + Smart Lyrics
+    activeDeckIdxRef.current = incomingIdx;
+    cuedNextVideoIdRef.current = null;
+    stallCountRef.current = 0;
+    lastProgressTimeRef.current = 0;
+
+    // Đánh dấu track key đã được DJ Mix nạp sẵn để useEffect không gọi loadVideoById lại
+    loadedTrackKeyRef.current = `${nextTrack.id}:${store.playTrigger}`;
+    store.commitDJTransition(nextTrack, nextInfo.index);
+
+    const startTime = performance.now();
+    const step = (now) => {
+      const t = Math.min((now - startTime) / mixMs, 1);
+      const liveStore = usePlayerStore.getState();
+      const liveMaxVol = liveStore.isMuted ? 0 : liveStore.volume;
+
+      // Equal-Power DJ Curve: cos(t * pi/2) & sin(t * pi/2)
+      const outVol = Math.round(Math.cos(t * 0.5 * Math.PI) * liveMaxVol);
+      const inVol = Math.round(Math.sin(t * 0.5 * Math.PI) * liveMaxVol);
+
+      try {
+        outgoing.setVolume?.(Math.max(0, outVol));
+        incoming.setVolume?.(Math.min(100, Math.max(0, inVol)));
+      } catch {}
+
+      if (t < 1 && isMixingRef.current) {
+        mixRafRef.current = requestAnimationFrame(step);
+      } else {
+        mixRafRef.current = null;
+        isMixingRef.current = false;
+        try {
+          outgoing.stopVideo?.();
+          outgoing.setVolume?.(0);
+          incoming.setVolume?.(liveMaxVol);
+        } catch {}
+      }
+    };
+
+    mixRafRef.current = requestAnimationFrame(step);
+    return true;
+  };
+
   // Register unified seek handler
   useEffect(() => {
     registerSeekHandler((sec) => {
+      cancelDJMix(true);
       try {
-        if (usePlayerStore.getState().currentTrack?.videoId && ytReadyRef.current && ytPlayerRef.current) {
-          ytPlayerRef.current.seekTo?.(sec, true);
+        if (usePlayerStore.getState().currentTrack?.videoId && isActiveDeckReady()) {
+          getActiveDeck().seekTo?.(sec, true);
         } else if (audioRef.current) {
           audioRef.current.currentTime = sec;
         }
@@ -71,106 +192,124 @@ export default function PlayerEngine() {
     });
   }, []);
 
-  // Initialize YouTube IFrame Player once at root
+  // Initialize Dual YouTube IFrame Players (Deck A & Deck B) once at root
   useEffect(() => {
     let mounted = true;
     loadYouTubeIframeApi()
       .then((YT) => {
-        if (!mounted || ytPlayerRef.current) return;
+        if (!mounted || decksRef.current[0]) return;
         const validOrigin =
           window.location.origin.startsWith('http://') || window.location.origin.startsWith('https://')
             ? window.location.origin
             : undefined;
 
-        ytPlayerRef.current = new YT.Player('aurora-yt-iframe', {
-          width: '100%',
-          height: '100%',
-          playerVars: {
-            autoplay: 0,
-            controls: 0,
-            rel: 0,
-            modestbranding: 1,
-            playsinline: 1,
-            enablejsapi: 1,
-            ...(validOrigin ? { origin: validOrigin } : {}),
-          },
-          events: {
-            onReady: (e) => {
-              ytReadyRef.current = true;
-              try {
-                const iframe = e.target.getIframe?.();
-                if (iframe) iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-                const store = usePlayerStore.getState();
-                e.target.setVolume?.(store.isMuted ? 0 : store.volume);
-                e.target.setPlaybackRate?.(store.playbackRate || 1);
+        const createDeck = (elementId, deckIndex) =>
+          new YT.Player(elementId, {
+            width: '100%',
+            height: '100%',
+            playerVars: {
+              autoplay: 0,
+              controls: 0,
+              rel: 0,
+              modestbranding: 1,
+              playsinline: 1,
+              enablejsapi: 1,
+              ...(validOrigin ? { origin: validOrigin } : {}),
+            },
+            events: {
+              onReady: (e) => {
+                deckReadyRef.current[deckIndex] = true;
+                try {
+                  const iframe = e.target.getIframe?.();
+                  if (iframe) iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+                  const store = usePlayerStore.getState();
 
-                const active = store.currentTrack;
-                if (active?.videoId) {
-                  const startSec = store.resumeSeekTime || 0;
-                  loadedTrackKeyRef.current = `${active.id}:${store.playTrigger}`;
-                  if (store.isPlaying) {
-                    e.target.loadVideoById({
-                      videoId: active.videoId,
-                      startSeconds: startSec,
-                      suggestedQuality: 'small',
-                    });
-                    store.consumeResumeSeekTime();
+                  if (deckIndex === activeDeckIdxRef.current) {
+                    e.target.setVolume?.(store.isMuted ? 0 : store.volume);
+                    e.target.setPlaybackRate?.(store.playbackRate || 1);
+
+                    const active = store.currentTrack;
+                    if (active?.videoId) {
+                      const startSec = store.resumeSeekTime || 0;
+                      loadedTrackKeyRef.current = `${active.id}:${store.playTrigger}`;
+                      if (store.isPlaying) {
+                        e.target.loadVideoById({
+                          videoId: active.videoId,
+                          startSeconds: startSec,
+                          suggestedQuality: 'small',
+                        });
+                        store.consumeResumeSeekTime();
+                      } else {
+                        e.target.cueVideoById({
+                          videoId: active.videoId,
+                          startSeconds: startSec,
+                          suggestedQuality: 'small',
+                        });
+                      }
+                    }
                   } else {
-                    // Cue restored session cleanly without triggering blocked autoplay
-                    e.target.cueVideoById({
-                      videoId: active.videoId,
-                      startSeconds: startSec,
-                      suggestedQuality: 'small',
-                    });
+                    e.target.setVolume?.(0);
+                  }
+                } catch {}
+              },
+              onStateChange: (e) => {
+                // Chỉ lắng nghe trạng thái từ Deck đang active để tránh Deck cũ vừa stop gây nhiễu
+                if (deckIndex !== activeDeckIdxRef.current) return;
+
+                const YTState = window.YT?.PlayerState;
+                if (!YTState) return;
+                const store = usePlayerStore.getState();
+
+                if (e.data === YTState.PLAYING) {
+                  stallCountRef.current = 0;
+                  store.resetConsecutiveErrors();
+                  store.setPlaying(true);
+                  store.setBuffering(false);
+                  store.setPlayerError(null);
+                  try {
+                    e.target.setPlaybackQuality?.('small');
+                    e.target.setPlaybackRate?.(store.playbackRate || 1);
+                  } catch {}
+                } else if (e.data === YTState.PAUSED) {
+                  stallCountRef.current = 0;
+                  if (!isMixingRef.current) {
+                    store.setPlaying(false);
+                    store.setBuffering(false);
+                  }
+                } else if (e.data === YTState.BUFFERING) {
+                  if (!isMixingRef.current) store.setBuffering(true);
+                } else if (e.data === YTState.ENDED) {
+                  stallCountRef.current = 0;
+                  if (!isMixingRef.current) {
+                    store.nextTrack(true);
                   }
                 }
-              } catch {}
-            },
-            onStateChange: (e) => {
-              const YTState = window.YT?.PlayerState;
-              if (!YTState) return;
-              const store = usePlayerStore.getState();
-              if (e.data === YTState.PLAYING) {
+              },
+              onError: (e) => {
+                if (deckIndex !== activeDeckIdxRef.current) return;
+                const code = e.data;
                 stallCountRef.current = 0;
-                store.resetConsecutiveErrors();
-                store.setPlaying(true);
-                store.setBuffering(false);
-                store.setPlayerError(null);
-                try {
-                  e.target.setPlaybackQuality?.('small');
-                  e.target.setPlaybackRate?.(store.playbackRate || 1);
-                } catch {}
-              } else if (e.data === YTState.PAUSED) {
-                stallCountRef.current = 0;
-                store.setPlaying(false);
-                store.setBuffering(false);
-              } else if (e.data === YTState.BUFFERING) {
-                store.setBuffering(true);
-              } else if (e.data === YTState.ENDED) {
-                stallCountRef.current = 0;
-                store.nextTrack(true);
-              }
+                cancelDJMix(false);
+                const store = usePlayerStore.getState();
+                if (code === 153) {
+                  store.reportPlaybackError(
+                    'Lỗi YouTube 153: Môi trường đang chặn HTTP Referer. Hãy chạy trên domain HTTPS.',
+                    false
+                  );
+                } else if (code === 100 || code === 101 || code === 150) {
+                  store.reportPlaybackError(
+                    `Video này không cho phép nhúng (mã ${code}). Đang chuyển bài kế tiếp...`,
+                    true
+                  );
+                } else {
+                  store.reportPlaybackError(`Không thể phát bài hát này (mã ${code}).`, true);
+                }
+              },
             },
-            onError: (e) => {
-              const code = e.data;
-              stallCountRef.current = 0;
-              const store = usePlayerStore.getState();
-              if (code === 153) {
-                store.reportPlaybackError(
-                  'Lỗi YouTube 153: Môi trường đang chặn HTTP Referer. Hãy chạy trên domain HTTPS.',
-                  false
-                );
-              } else if (code === 100 || code === 101 || code === 150) {
-                store.reportPlaybackError(
-                  `Video này không cho phép nhúng (mã ${code}). Đang chuyển bài kế tiếp...`,
-                  true
-                );
-              } else {
-                store.reportPlaybackError(`Không thể phát bài hát này (mã ${code}).`, true);
-              }
-            },
-          },
-        });
+          });
+
+        decksRef.current[0] = createDeck('aurora-yt-deck-a', 0);
+        decksRef.current[1] = createDeck('aurora-yt-deck-b', 1);
       })
       .catch(() => {
         usePlayerStore
@@ -180,10 +319,11 @@ export default function PlayerEngine() {
 
     return () => {
       mounted = false;
+      cancelDJMix(false);
     };
   }, []);
 
-  // Load new track on change
+  // Load new track on manual change (selection, Next, Prev, or fallback ENDED)
   useEffect(() => {
     if (!currentTrack) return;
     const key = `${currentTrack.id}:${playTrigger}`;
@@ -194,19 +334,23 @@ export default function PlayerEngine() {
         audioRef.current.pause();
         audioRef.current.removeAttribute('src');
       }
-      if (ytReadyRef.current && ytPlayerRef.current && loadedTrackKeyRef.current !== key) {
+      if (isActiveDeckReady() && loadedTrackKeyRef.current !== key) {
+        cancelDJMix(false);
+        cuedNextVideoIdRef.current = null;
         loadedTrackKeyRef.current = key;
         const store = usePlayerStore.getState();
         const startSec = store.consumeResumeSeekTime();
+        const activeDeck = getActiveDeck();
         try {
+          activeDeck.setVolume?.(store.isMuted ? 0 : store.volume);
           if (store.isPlaying) {
-            ytPlayerRef.current.loadVideoById({
+            activeDeck.loadVideoById({
               videoId: currentTrack.videoId,
               startSeconds: startSec,
               suggestedQuality: 'small',
             });
           } else {
-            ytPlayerRef.current.cueVideoById({
+            activeDeck.cueVideoById({
               videoId: currentTrack.videoId,
               startSeconds: startSec,
               suggestedQuality: 'small',
@@ -215,11 +359,12 @@ export default function PlayerEngine() {
         } catch {}
       }
     } else if (currentTrack.streamUrl && audioRef.current) {
-      if (ytReadyRef.current && ytPlayerRef.current?.stopVideo) {
+      cancelDJMix(false);
+      decksRef.current.forEach((p) => {
         try {
-          ytPlayerRef.current.stopVideo();
+          p?.stopVideo?.();
         } catch {}
-      }
+      });
       if (loadedTrackKeyRef.current !== key) {
         loadedTrackKeyRef.current = key;
         const startSec = usePlayerStore.getState().consumeResumeSeekTime();
@@ -257,23 +402,27 @@ export default function PlayerEngine() {
   // Sync play/pause state
   useEffect(() => {
     if (!currentTrack) return;
-    if (currentTrack.videoId && ytReadyRef.current && ytPlayerRef.current) {
+    if (currentTrack.videoId && isActiveDeckReady()) {
+      const activeDeck = getActiveDeck();
       try {
-        const state = ytPlayerRef.current.getPlayerState?.();
+        const state = activeDeck.getPlayerState?.();
         if (isPlaying && state !== 1) {
           const resumeSec = usePlayerStore.getState().consumeResumeSeekTime();
           if (resumeSec > 0 && (state === -1 || state === 5)) {
-            ytPlayerRef.current.loadVideoById({
+            activeDeck.loadVideoById({
               videoId: currentTrack.videoId,
               startSeconds: resumeSec,
               suggestedQuality: 'small',
             });
           } else {
-            ytPlayerRef.current.playVideo?.();
+            activeDeck.playVideo?.();
           }
         }
-        if (!isPlaying && (state === 1 || state === 3)) {
-          ytPlayerRef.current.pauseVideo?.();
+        if (!isPlaying) {
+          cancelDJMix(true);
+          if (state === 1 || state === 3) {
+            activeDeck.pauseVideo?.();
+          }
         }
       } catch {}
     } else if (audioRef.current && currentTrack.streamUrl) {
@@ -290,8 +439,8 @@ export default function PlayerEngine() {
   useEffect(() => {
     const vol = isMuted ? 0 : volume;
     try {
-      if (ytReadyRef.current && ytPlayerRef.current?.setVolume) {
-        ytPlayerRef.current.setVolume(vol);
+      if (!isMixingRef.current && isActiveDeckReady()) {
+        getActiveDeck().setVolume?.(vol);
       }
       if (audioRef.current) {
         audioRef.current.volume = vol / 100;
@@ -302,18 +451,20 @@ export default function PlayerEngine() {
   // Sync playback rate (0.75x - 2x)
   useEffect(() => {
     try {
-      if (ytReadyRef.current && ytPlayerRef.current?.setPlaybackRate) {
-        ytPlayerRef.current.setPlaybackRate(playbackRate || 1);
-      }
+      decksRef.current.forEach((p, idx) => {
+        if (deckReadyRef.current[idx] && p?.setPlaybackRate) {
+          p.setPlaybackRate(playbackRate || 1);
+        }
+      });
       if (audioRef.current) {
         audioRef.current.playbackRate = playbackRate || 1;
       }
     } catch {}
   }, [playbackRate, currentTrack?.id]);
 
-  // Adaptive low-CPU progress polling + Anti-Freeze Buffering Watchdog
+  // Adaptive low-CPU progress polling + DJ Mix Pre-Cue & Trigger + Anti-Freeze Watchdog
   useEffect(() => {
-    const intervalMs = afkMode ? 1000 : 500;
+    const intervalMs = afkMode ? 800 : 350;
     let tickCounter = 0;
 
     const syncProgressOnce = () => {
@@ -324,26 +475,25 @@ export default function PlayerEngine() {
       tickCounter += 1;
 
       try {
-        if (active.videoId && ytReadyRef.current && ytPlayerRef.current?.getCurrentTime) {
-          const cur = ytPlayerRef.current.getCurrentTime() || 0;
-          const dur = ytPlayerRef.current.getDuration() || active.durationSeconds || 0;
-          const state = ytPlayerRef.current.getPlayerState?.();
+        if (active.videoId && isActiveDeckReady()) {
+          const activeDeck = getActiveDeck();
+          const cur = activeDeck.getCurrentTime?.() || 0;
+          const dur = activeDeck.getDuration?.() || active.durationSeconds || 0;
+          const state = activeDeck.getPlayerState?.();
 
           // Watchdog: detect if player is stuck in BUFFERING/UNSTARTED with frozen time
-          if (state === 3 || state === -1) {
+          if (!isMixingRef.current && (state === 3 || state === -1)) {
             if (Math.abs(cur - lastProgressTimeRef.current) < 0.05) {
               stallCountRef.current += intervalMs;
               if (stallCountRef.current >= 10000 && stallCountRef.current < 11200) {
-                // Soft recovery nudge at 10s
-                ytPlayerRef.current.playVideo?.();
+                activeDeck.playVideo?.();
               } else if (stallCountRef.current >= 18000) {
-                // Hard recovery at 18s: reload or skip so it never hangs forever
                 stallCountRef.current = 0;
                 showToast('Bài hát tải quá lâu, đang tự khôi phục...', 'info');
                 if (store.queue.length > 1) {
                   store.nextTrack(true);
                 } else {
-                  ytPlayerRef.current.loadVideoById({
+                  activeDeck.loadVideoById({
                     videoId: active.videoId,
                     startSeconds: cur,
                     suggestedQuality: 'small',
@@ -360,8 +510,48 @@ export default function PlayerEngine() {
             useProgressStore.getState().setProgress(cur, dur);
           }
 
+          // Dual-Deck DJ Mix Pre-Cue & Trigger
+          if (
+            state === 1 &&
+            store.djMixEnabled &&
+            store.djMixDuration > 0 &&
+            !isMixingRef.current &&
+            dur >= store.djMixDuration * 2 + 4
+          ) {
+            const remaining = (dur - cur) / (store.playbackRate || 1);
+            const nextInfo = store.peekNextTrack();
+
+            if (nextInfo?.track?.videoId) {
+              const standbyIdx = 1 - activeDeckIdxRef.current;
+              const standby = decksRef.current[standbyIdx];
+
+              // 1. Nạp trước (cue) bài kế tiếp sớm 8 giây vào Deck dự phòng
+              if (
+                remaining <= store.djMixDuration + 8 &&
+                cuedNextVideoIdRef.current !== nextInfo.track.videoId &&
+                deckReadyRef.current[standbyIdx] &&
+                standby
+              ) {
+                cuedNextVideoIdRef.current = nextInfo.track.videoId;
+                try {
+                  standby.setVolume?.(0);
+                  standby.cueVideoById?.({
+                    videoId: nextInfo.track.videoId,
+                    startSeconds: 0,
+                    suggestedQuality: 'small',
+                  });
+                } catch {}
+              }
+
+              // 2. Đúng mốc giao thoa -> Phát chồng 2 Deck kiểu DJ Mix
+              if (remaining <= store.djMixDuration && remaining > 0.35) {
+                startDJCrossfade(nextInfo);
+              }
+            }
+          }
+
           // Persist current timestamp every ~5 seconds
-          if (tickCounter % Math.round(5000 / intervalMs) === 0) {
+          if (tickCounter % Math.max(1, Math.round(5000 / intervalMs)) === 0) {
             persistPlayerSession(store, cur);
           }
         } else if (audioRef.current) {
@@ -370,7 +560,7 @@ export default function PlayerEngine() {
           if (!document.hidden) {
             useProgressStore.getState().setProgress(cur, dur);
           }
-          if (tickCounter % Math.round(5000 / intervalMs) === 0) {
+          if (tickCounter % Math.max(1, Math.round(5000 / intervalMs)) === 0) {
             persistPlayerSession(store, cur);
           }
         }
@@ -421,12 +611,13 @@ export default function PlayerEngine() {
         onEnded={() => usePlayerStore.getState().nextTrack(true)}
         onError={() => usePlayerStore.getState().reportPlaybackError('Không thể tải luồng âm thanh.', true)}
       />
-      {/* Audio-only hidden YouTube IFrame host (compact 160x90 to minimize video decoder work) */}
+      {/* Dual-Deck hidden YouTube IFrame hosts (160x90 audio-only to minimize decoder load) */}
       <div
         aria-hidden="true"
         className="fixed -left-[9999px] -top-[9999px] w-[160px] h-[90px] opacity-0 pointer-events-none overflow-hidden -z-50"
       >
-        <div id="aurora-yt-iframe" className="w-full h-full" />
+        <div id="aurora-yt-deck-a" className="w-full h-full" />
+        <div id="aurora-yt-deck-b" className="w-full h-full" />
       </div>
     </>
   );

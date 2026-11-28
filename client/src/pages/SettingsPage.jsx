@@ -13,12 +13,12 @@ import {
   Download,
   Upload,
   Keyboard,
-  Radio,
 } from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { showToast } from '../stores/useToastStore';
+import DJMixSettings from '../components/DJMixSettings';
 
 const PERF_OPTIONS = [
   {
@@ -59,9 +59,12 @@ export default function SettingsPage() {
 
   const isWindowsDesktop = Boolean(window.auroraDesktop);
   const setAfkMode = usePlayerStore((s) => s.setAfkMode);
-  const autoplay = usePlayerStore((s) => s.autoplay);
-  const toggleAutoplay = usePlayerStore((s) => s.toggleAutoplay);
-  const appVersion = window.auroraDesktop?.appVersion || '4.3.0';
+  const djMixEnabled = usePlayerStore((s) => s.djMixEnabled);
+  const djMixDuration = usePlayerStore((s) => s.djMixDuration);
+  const setDjMixEnabled = usePlayerStore((s) => s.setDjMixEnabled);
+  const setDjMixDuration = usePlayerStore((s) => s.setDjMixDuration);
+
+  const appVersion = window.auroraDesktop?.appVersion || '4.5.0';
   const fileInputRef = React.useRef(null);
 
   const handleExportJson = () => {
@@ -140,9 +143,17 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Cài đặt hệ thống</h1>
         <p className="text-sm text-[#8E93A8] mt-1">
-          Cấu hình Backend 24/7, chế độ mượt giảm tải GPU và bộ nhớ đệm trình duyệt.
+          Cấu hình DJ Mix 2 Deck, Backend 24/7, chế độ mượt giảm tải GPU và bộ nhớ đệm trình duyệt.
         </p>
       </div>
+
+      {/* Dual-Deck DJ Mix Settings */}
+      <DJMixSettings
+        enabled={djMixEnabled}
+        durationSec={djMixDuration}
+        onToggle={setDjMixEnabled}
+        onDurationChange={setDjMixDuration}
+      />
 
       {/* Dedicated AFK Minimalist Listening Mode Card */}
       <div className="p-6 rounded-3xl liquid-glass border-emerald-400/20 space-y-3">
@@ -291,61 +302,34 @@ export default function SettingsPage() {
         )}
       </form>
 
-      {/* Backup & Restore Library JSON + Autoplay */}
-      <div className="p-6 rounded-3xl liquid-glass space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 font-semibold text-white">
-            <div className="w-8 h-8 rounded-xl bg-violet-500/15 border border-violet-400/25 flex items-center justify-center">
-              <Radio className="w-4 h-4 text-[#C4B5FD]" />
-            </div>
-            <div>
-              <div>Tự động phát tiếp vô tận (Autoplay Radio)</div>
-              <div className="text-[11px] font-normal text-[#8E93A8]">
-                Tự nối tiếp bài cùng gu khi nghe hết Playlist hoặc Album.
-              </div>
-            </div>
-          </div>
+      {/* Backup & Restore Library JSON */}
+      <div className="p-6 rounded-3xl liquid-glass space-y-3">
+        <div className="text-sm font-semibold text-white">Sao lưu & Đồng bộ Thư viện giữa các thiết bị</div>
+        <p className="text-xs text-[#9498AC] leading-relaxed">
+          Xuất toàn bộ Playlist, Yêu thích, Lịch sử thống kê, Nghệ sĩ theo dõi và Album đã lưu thành file <code>.json</code> để chuyển nhanh sang bản Windows (.exe), iOS (.ipa) hoặc Android (.apk).
+        </p>
+        <div className="flex flex-wrap gap-2.5 pt-1">
           <button
             type="button"
-            onClick={toggleAutoplay}
-            className={`px-4 py-2 rounded-full text-xs font-semibold border transition-all ${
-              autoplay
-                ? 'bg-emerald-500/20 border-emerald-400/35 text-emerald-300'
-                : 'liquid-btn-ghost text-[#9CA1B4]'
-            }`}
+            onClick={handleExportJson}
+            className="px-4 py-2.5 rounded-2xl liquid-btn-primary text-xs font-semibold inline-flex items-center gap-2"
           >
-            {autoplay ? 'Đang bật' : 'Đang tắt'}
+            <Download className="w-4 h-4" /> Xuất sao lưu (.json)
           </button>
-        </div>
-
-        <div className="pt-4 border-t border-white/[0.08] space-y-3">
-          <div className="text-sm font-semibold text-white">Sao lưu & Đồng bộ Thư viện giữa các thiết bị</div>
-          <p className="text-xs text-[#9498AC] leading-relaxed">
-            Xuất toàn bộ Playlist, Yêu thích, Nghệ sĩ theo dõi và Album đã lưu thành file <code>.json</code> để chuyển nhanh sang bản Windows (.exe), iOS (.ipa) hoặc Android (.apk).
-          </p>
-          <div className="flex flex-wrap gap-2.5">
-            <button
-              type="button"
-              onClick={handleExportJson}
-              className="px-4 py-2.5 rounded-2xl liquid-btn-primary text-xs font-semibold inline-flex items-center gap-2"
-            >
-              <Download className="w-4 h-4" /> Xuất sao lưu (.json)
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="px-4 py-2.5 rounded-2xl liquid-btn-ghost text-xs font-semibold inline-flex items-center gap-2"
-            >
-              <Upload className="w-4 h-4" /> Khôi phục từ file (.json)
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={handleImportJson}
-              className="hidden"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="px-4 py-2.5 rounded-2xl liquid-btn-ghost text-xs font-semibold inline-flex items-center gap-2"
+          >
+            <Upload className="w-4 h-4" /> Khôi phục từ file (.json)
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleImportJson}
+            className="hidden"
+          />
         </div>
       </div>
 

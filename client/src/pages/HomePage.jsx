@@ -7,8 +7,6 @@ import { getGreeting } from '../utils/format';
 import MediaCard from '../components/MediaCard';
 import TrackRow from '../components/TrackRow';
 
-
-
 function SectionRow({ title, icon: Icon, children }) {
   return (
     <section className="space-y-3.5 cv-auto">
@@ -36,6 +34,26 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
 
   const playTrack = usePlayerStore((s) => s.playTrack);
   const history = useLibraryStore((s) => s.history);
+
+  const loadHome = useCallback(async (forceRefresh = false) => {
+    const cached = musicProvider.getCachedHome();
+    if (!forceRefresh && cached?.isFresh && cached.data?.mode === 'ytmusic') {
+      setData({ ...cached.data, fromCache: true, cachedAt: cached.ts });
+      setLoading(false);
+      return;
+    }
+
+    if (cached?.data || forceRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+
+    const res = await musicProvider.getHome({ forceRefresh });
+    setData(res);
+    setLoading(false);
+    setRefreshing(false);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -106,8 +124,7 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
         </SectionRow>
       )}
 
-      {/* Auto-Mix & Personalized Mood Recommendations */}
-{loading ? (
+      {loading ? (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="h-56 rounded-2xl liquid-glass animate-pulse" />

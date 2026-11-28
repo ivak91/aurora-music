@@ -55,11 +55,25 @@ export const useLibraryStore = create((set, get) => ({
 
   recordHistory: async (track) => {
     if (!track?.id) return;
-    const item = { ...track, playedAt: Date.now() };
+    const existing = get().history.find((h) => h.id === track.id);
+    const prevCount = Number(existing?.playCount || 0);
+    const trackDuration = Number(track.durationSeconds || existing?.durationSeconds || 210);
+    const prevListen = Number(
+      existing?.totalListenSeconds ?? (prevCount > 0 ? prevCount * trackDuration : 0)
+    );
+
+    const item = {
+      ...existing,
+      ...track,
+      playedAt: Date.now(),
+      playCount: prevCount + 1,
+      totalListenSeconds: prevListen + trackDuration,
+    };
+
     try {
       await dbService.put('history', item);
     } catch {}
-    const updated = [item, ...get().history.filter((h) => h.id !== track.id)].slice(0, 60);
+    const updated = [item, ...get().history.filter((h) => h.id !== track.id)].slice(0, 200);
     set({ history: updated });
   },
 
@@ -104,6 +118,34 @@ export const useLibraryStore = create((set, get) => ({
     showToast(`Đã đổi tên thành "${clean}"`, 'success');
   },
 
+  removeDuplicateTracks: async (playlistId) => {
+    const pl = get().playlists.find((p) => p.id === playlistId);
+    if (!pl || !Array.isArray(pl.tracks)) return 0;
+
+    const seen = new Set();
+    const unique = [];
+    let removedCount = 0;
+
+    for (const track of pl.tracks) {
+      const key = track.videoId || track.id || `${track.title}::${track.artist}`;
+      if (seen.has(key)) {
+        removedCount += 1;
+      } else {
+        seen.add(key);
+        unique.push(track);
+      }
+    }
+
+    if (removedCount === 0) {
+      showToast('Playlist không có bài hát trùng lặp', 'info');
+      return 0;
+    }
+
+    await get().savePlaylist({ ...pl, tracks: unique });
+    showToast(`Đã lọc xóa ${removedCount} bài hát trùng lặp`, 'success');
+    return removedCount;
+  },
+
   deletePlaylist: async (id) => {
     await dbService.delete('playlists', id);
     set({ playlists: get().playlists.filter((p) => p.id !== id) });
@@ -113,7 +155,8 @@ export const useLibraryStore = create((set, get) => ({
   addTrackToPlaylist: async (playlistId, track) => {
     const pl = get().playlists.find((p) => p.id === playlistId);
     if (!pl || !track?.id) return;
-    if (pl.tracks.some((t) => t.id === track.id)) {
+    const key = track.videoId || track.id;
+    if (pl.tracks.some((t) => (t.videoId || t.id) === key)) {
       showToast(`Bài hát đã có trong "${pl.title}"`);
       return;
     }
@@ -169,7 +212,7 @@ export const useLibraryStore = create((set, get) => ({
     const { favorites, playlists, history, followedArtists, savedAlbums } = get();
     return {
       app: 'Aurora Music',
-      version: '4.3.0',
+      version: '4.5.0',
       exportedAt: new Date().toISOString(),
       favorites,
       playlists,

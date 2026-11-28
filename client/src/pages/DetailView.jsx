@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Play, Shuffle, Heart, ArrowUp, ArrowDown, Trash2 } from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { usePlayerStore } from '../stores/usePlayerStore';
@@ -7,10 +7,12 @@ import { getHighResThumbnail } from '../utils/format';
 import TrackRow from '../components/TrackRow';
 import MediaCard from '../components/MediaCard';
 import HdImage from '../components/HdImage';
+import PlaylistToolbar from '../components/PlaylistToolbar';
 
 export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlaylist }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const playList = usePlayerStore((s) => s.playList);
   const playlists = useLibraryStore((s) => s.playlists);
@@ -18,8 +20,14 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
   const savedAlbums = useLibraryStore((s) => s.savedAlbums);
   const toggleFollowArtist = useLibraryStore((s) => s.toggleFollowArtist);
   const toggleSaveAlbum = useLibraryStore((s) => s.toggleSaveAlbum);
+  const renamePlaylist = useLibraryStore((s) => s.renamePlaylist);
+  const removeDuplicateTracks = useLibraryStore((s) => s.removeDuplicateTracks);
   const removeTrackFromPlaylist = useLibraryStore((s) => s.removeTrackFromPlaylist);
   const moveTrackInPlaylist = useLibraryStore((s) => s.moveTrackInPlaylist);
+
+  useEffect(() => {
+    setSearchQuery('');
+  }, [detail?.type, detail?.id]);
 
   useEffect(() => {
     if (!detail) return;
@@ -69,8 +77,23 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
   const tracks = viewData?.tracks || viewData?.songs || [];
   const hdThumb = getHighResThumbnail(viewData?.thumbnail || detail?.meta?.thumbnail);
 
+  const isLocalPlaylist = detail.type === 'local-playlist';
   const isFollowed = detail.type === 'artist' && followedArtists.some((a) => a.id === detail.id);
   const isSavedAlbum = detail.type === 'album' && savedAlbums.some((a) => a.id === detail.id);
+
+  // Lọc danh sách bài hát theo từ khóa tìm kiếm (giữ nguyên chỉ số gốc để sắp xếp/xóa chính xác)
+  const filteredTrackEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const mapped = tracks.map((track, origIdx) => ({ track, origIdx }));
+    if (!q) return mapped;
+    return mapped.filter(({ track }) => {
+      const title = (track.title || '').toLowerCase();
+      const artist = (track.artist || track.author || '').toLowerCase();
+      return title.includes(q) || artist.includes(q);
+    });
+  }, [tracks, searchQuery]);
+
+  const showToolbar = isLocalPlaylist || tracks.length >= 6;
 
   return (
     <div className="space-y-6 pb-10">
@@ -131,7 +154,7 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
                 {viewData.title || viewData.name}
               </h1>
               <p className="text-xs text-[#B2B7CA] line-clamp-2">
-                {viewData.artist || viewData.author || viewData.subscribers || viewData.description}
+                {viewData.artist || viewData.author || viewData.subscribers || viewData.description || `${tracks.length} bài hát`}
                 {viewData.year ? ` • ${viewData.year}` : ''}
               </p>
 
@@ -187,40 +210,67 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
             </div>
           </div>
 
+          {/* Quản lý Playlist nâng cao (Tìm trong playlist, đổi tên, lọc bài trùng) */}
+          {showToolbar && (
+            <PlaylistToolbar
+              playlist={viewData}
+              tracks={tracks}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              onRenamePlaylist={renamePlaylist}
+              onRemoveDuplicates={removeDuplicateTracks}
+              canManage={isLocalPlaylist}
+              filteredCount={filteredTrackEntries.length}
+            />
+          )}
+
           {tracks.length > 0 && (
             <section className="space-y-2.5">
               {detail.type === 'artist' && <h2 className="text-lg font-bold text-white px-1">Bài hát nổi bật</h2>}
-              <div className="p-2 sm:p-3 rounded-3xl liquid-glass space-y-1">
-                {tracks.map((track, idx) => (
-                  <div key={`${track.id}-${idx}`} className="flex items-center gap-1">
-                    <div className="flex-1 min-w-0">
-                      <TrackRow track={track} index={idx} list={tracks} onAddToPlaylist={onAddToPlaylist} />
-                    </div>
-                    {detail.type === 'local-playlist' && (
-                      <div className="flex items-center gap-0.5">
-                        <button
-                          onClick={() => moveTrackInPlaylist(viewData.id, idx, -1)}
-                          className="p-1.5 rounded-lg text-[#8E93A8] hover:text-white hover:bg-white/[0.08]"
-                        >
-                          <ArrowUp className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => moveTrackInPlaylist(viewData.id, idx, 1)}
-                          className="p-1.5 rounded-lg text-[#8E93A8] hover:text-white hover:bg-white/[0.08]"
-                        >
-                          <ArrowDown className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => removeTrackFromPlaylist(viewData.id, track.id)}
-                          className="p-1.5 rounded-lg text-[#8E93A8] hover:text-red-400 hover:bg-white/[0.08]"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+              {filteredTrackEntries.length === 0 ? (
+                <div className="p-8 rounded-3xl liquid-glass text-center text-sm text-[#8E93A8]">
+                  Không tìm thấy bài hát nào khớp với “{searchQuery}”.
+                </div>
+              ) : (
+                <div className="p-2 sm:p-3 rounded-3xl liquid-glass space-y-1">
+                  {filteredTrackEntries.map(({ track, origIdx }) => (
+                    <div key={`${track.id}-${origIdx}`} className="flex items-center gap-1">
+                      <div className="flex-1 min-w-0">
+                        <TrackRow track={track} index={origIdx} list={tracks} onAddToPlaylist={onAddToPlaylist} />
                       </div>
-                    )}
-                  </div>
-                ))}
-              </div>
+                      {isLocalPlaylist && (
+                        <div className="flex items-center gap-0.5">
+                          {!searchQuery.trim() && (
+                            <>
+                              <button
+                                onClick={() => moveTrackInPlaylist(viewData.id, origIdx, -1)}
+                                className="p-1.5 rounded-lg text-[#8E93A8] hover:text-white hover:bg-white/[0.08]"
+                                title="Đẩy lên"
+                              >
+                                <ArrowUp className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => moveTrackInPlaylist(viewData.id, origIdx, 1)}
+                                className="p-1.5 rounded-lg text-[#8E93A8] hover:text-white hover:bg-white/[0.08]"
+                                title="Đẩy xuống"
+                              >
+                                <ArrowDown className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            onClick={() => removeTrackFromPlaylist(viewData.id, track.id)}
+                            className="p-1.5 rounded-lg text-[#8E93A8] hover:text-red-400 hover:bg-white/[0.08]"
+                            title="Xóa khỏi playlist"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           )}
 

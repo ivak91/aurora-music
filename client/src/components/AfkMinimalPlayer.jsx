@@ -42,9 +42,10 @@ export default function AfkMinimalPlayer() {
   const isMuted = usePlayerStore((s) => s.isMuted);
   const shuffle = usePlayerStore((s) => s.shuffle);
   const repeat = usePlayerStore((s) => s.repeat);
-  const autoplay = usePlayerStore((s) => s.autoplay);
+  const djMixEnabled = usePlayerStore((s) => s.djMixEnabled);
+  const djMixDuration = usePlayerStore((s) => s.djMixDuration);
   const playbackRate = usePlayerStore((s) => s.playbackRate);
-  const toggleAutoplay = usePlayerStore((s) => s.toggleAutoplay);
+  const toggleDjMix = usePlayerStore((s) => s.toggleDjMix);
   const cyclePlaybackRate = usePlayerStore((s) => s.cyclePlaybackRate);
   const playerError = usePlayerStore((s) => s.playerError);
   const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
@@ -291,15 +292,15 @@ export default function AfkMinimalPlayer() {
                 {playbackRate}x
               </button>
               <button
-                onClick={toggleAutoplay}
+                onClick={toggleDjMix}
                 className={`px-2.5 py-2 rounded-lg border text-xs font-medium ${
-                  autoplay
-                    ? 'bg-[#0F1F18] border-emerald-500/40 text-emerald-300'
+                  djMixEnabled
+                    ? 'bg-[#1D182E] border-violet-500/50 text-violet-300'
                     : 'bg-[#121216] border-[#23232B] text-[#A1A1AA] hover:text-white'
                 }`}
-                title="Tự động phát tiếp Radio"
+                title="Bật/tắt chuyển bài kiểu DJ Mix 2 Deck"
               >
-                Radio {autoplay ? 'Bật' : 'Tắt'}
+                DJ Mix {djMixEnabled ? `${djMixDuration}s` : 'Tắt'}
               </button>
             </div>
 

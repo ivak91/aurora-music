@@ -19,7 +19,6 @@ import {
   UserRound,
   Leaf,
   Gauge,
-  Radio,
 } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
@@ -27,7 +26,6 @@ import { useLibraryStore } from '../stores/useLibraryStore';
 import { musicProvider } from '../providers/musicProvider';
 import { formatTime, getHighResThumbnail, isLetterboxedYtThumb, parseLrc } from '../utils/format';
 import HdImage from './HdImage';
-import { showToast } from '../stores/useToastStore';
 
 const SPECTRUM_BARS = [
   { h: 14, dur: '0.92s', delay: '0.00s' },
@@ -70,7 +68,9 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const shuffle = usePlayerStore((s) => s.shuffle);
   const repeat = usePlayerStore((s) => s.repeat);
-  const autoplay = usePlayerStore((s) => s.autoplay);
+  const djMixEnabled = usePlayerStore((s) => s.djMixEnabled);
+  const djMixDuration = usePlayerStore((s) => s.djMixDuration);
+  const slideDirection = usePlayerStore((s) => s.slideDirection);
   const playbackRate = usePlayerStore((s) => s.playbackRate);
   const lyricsOffset = usePlayerStore((s) => s.lyricsOffset);
   const playerError = usePlayerStore((s) => s.playerError);
@@ -79,7 +79,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const prevTrack = usePlayerStore((s) => s.prevTrack);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const cycleRepeat = usePlayerStore((s) => s.cycleRepeat);
-  const toggleAutoplay = usePlayerStore((s) => s.toggleAutoplay);
+  const toggleDjMix = usePlayerStore((s) => s.toggleDjMix);
   const cyclePlaybackRate = usePlayerStore((s) => s.cyclePlaybackRate);
   const adjustLyricsOffset = usePlayerStore((s) => s.adjustLyricsOffset);
   const resetLyricsOffset = usePlayerStore((s) => s.resetLyricsOffset);
@@ -352,8 +352,13 @@ export default function FullScreenPlayer({ onOpenArtist }) {
                   </div>
                 </div>
 
-                {/* Crisp HD Cover Frame */}
-                <div className="relative p-2 rounded-[30px] liquid-glass shadow-[0_28px_70px_rgba(0,0,0,0.65)]">
+                {/* Crisp HD Cover Frame with Apple Music-style Slide Transition */}
+                <div
+                  key={currentTrack.id}
+                  className={`relative p-2 rounded-[30px] liquid-glass shadow-[0_28px_70px_rgba(0,0,0,0.65)] ${
+                    slideDirection === 'prev' ? 'animate-cover-slide-prev' : 'animate-cover-slide-next'
+                  }`}
+                >
                   <div
                     className={`w-64 h-64 sm:w-80 sm:h-80 rounded-[24px] overflow-hidden bg-black/50 transition-transform duration-500 ${
                       isPlaying ? 'scale-100' : 'scale-[0.97] opacity-90'
@@ -675,16 +680,16 @@ export default function FullScreenPlayer({ onOpenArtist }) {
               <span className="font-semibold">{playbackRate}x</span>
             </button>
             <button
-              onClick={toggleAutoplay}
+              onClick={toggleDjMix}
               className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition-colors ${
-                autoplay
-                  ? 'bg-emerald-500/18 text-emerald-300 border border-emerald-400/30'
+                djMixEnabled
+                  ? 'bg-violet-500/25 text-[#C4B5FD] border border-violet-400/35'
                   : 'text-[#9CA1B4] hover:text-white hover:bg-white/[0.08]'
               }`}
-              title="Tự động phát tiếp bài liên quan khi hết hàng đợi"
+              title="Bật/tắt chuyển bài kiểu DJ Mix chồng 2 deck mượt mà"
             >
-              <Radio className="w-3.5 h-3.5" />
-              <span>Autoplay {autoplay ? 'Bật' : 'Tắt'}</span>
+              <Disc3 className="w-3.5 h-3.5" />
+              <span>DJ Mix {djMixEnabled ? `Bật (${djMixDuration}s)` : 'Tắt'}</span>
             </button>
           </div>
 
