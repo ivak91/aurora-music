@@ -158,24 +158,29 @@ export default function FullScreenPlayer({ onOpenArtist }) {
 
   const parsedLyrics = useMemo(() => parseLrc(lyricsData?.syncedLyrics), [lyricsData?.syncedLyrics]);
 
-  // Tự động bù độ trễ YouTube IFrame + kiểm tra lệch đuôi LRC (không cần chỉnh tay)
-  const autoLeadSec = useMemo(() => {
+  // Tự động tinh chỉnh độ khớp lời chuẩn cho cả nhạc chậm (Ballad/Slowed) lẫn nhạc nhanh
+  const { autoLeadSec, tempoScale } = useMemo(() => {
     const rate = playbackRate || 1;
-    // YouTube getCurrentTime() + độ trễ đệm âm thanh & cuộn mượt thường chậm ~0.38s
-    let lead = (currentTrack?.videoId ? 0.38 : 0.18) * rate;
+    // Nhịp đọc 200ms + nội suy 60 FPS đã rất sát thực tế -> chỉ cần bù nhẹ 0.12s (YouTube) để không nhảy sớm ở nhạc chậm
+    const lead = (currentTrack?.videoId ? 0.12 : 0.06) * rate;
 
-    // Nếu câu hát cuối trong LRC vượt quá thời lượng thực của bài (nhạc bị cắt đoạn mở đầu), tự dịch sớm cho khớp
-    if (parsedLyrics.length > 2 && duration > 30) {
-      const lastLineTime = parsedLyrics[parsedLyrics.length - 1].time;
-      if (lastLineTime > duration - 0.5) {
-        const overflow = Math.min(8, lastLineTime - (duration - 1.5));
-        if (overflow > 0) lead += overflow;
+    // Tự co giãn tốc độ mốc thời gian nếu người dùng phát bản Slowed / Speed-up so với bản LRC gốc
+    let scale = 1;
+    const variant = lyricsData?.tempoVariant || 'normal';
+    const lrcDur = Number(lyricsData?.lrcDuration || 0);
+    if (variant !== 'normal' && lrcDur > 20 && duration > 20) {
+      const ratio = lrcDur / duration;
+      if (variant === 'slowed' && ratio >= 0.68 && ratio <= 0.96) {
+        scale = ratio;
+      } else if (variant === 'speedup' && ratio >= 1.04 && ratio <= 1.42) {
+        scale = ratio;
       }
     }
-    return lead;
-  }, [currentTrack?.videoId, playbackRate, parsedLyrics, duration]);
 
-  // Đồng hồ nội suy 60 FPS giữa các nhịp lấy mẫu -> lời nhảy chính xác từng phần trăm giây, hết hẳn trễ
+    return { autoLeadSec: lead, tempoScale: scale };
+  }, [currentTrack?.videoId, playbackRate, lyricsData?.tempoVariant, lyricsData?.lrcDuration, duration]);
+
+  // Đồng hồ nội suy 60 FPS giữa các nhịp lấy mẫu -> lời chạy êm và khớp chính xác cả nhạc chậm lẫn nhạc nhanh
   useEffect(() => {
     if (!isFullScreen || !parsedLyrics.length) {
       setActiveLineIndex(-1);
@@ -190,9 +195,9 @@ export default function FullScreenPlayer({ onOpenArtist }) {
       const baseTime = prog.currentTime || 0;
       const elapsed =
         isPlaying && !isBuffering && prog.updatedAt > 0
-          ? Math.min(1.0, Math.max(0, (performance.now() - prog.updatedAt) / 1000)) * rate
+          ? Math.min(0.6, Math.max(0, (performance.now() - prog.updatedAt) / 1000)) * rate
           : 0;
-      const syncedTime = baseTime + elapsed + autoLeadSec;
+      const syncedTime = (baseTime + elapsed) * tempoScale + autoLeadSec;
 
       let lo = 0;
       let hi = parsedLyrics.length - 1;
@@ -221,7 +226,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [isFullScreen, parsedLyrics, isPlaying, isBuffering, playbackRate, autoLeadSec, currentTime]);
+  }, [isFullScreen, parsedLyrics, isPlaying, isBuffering, playbackRate, autoLeadSec, tempoScale, currentTime]);
 
   useEffect(() => {
     if (fullScreenTab === 'lyrics' && activeLineRef.current && lyricsContainerRef.current) {
@@ -617,7 +622,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
                       <button
                         key={`${line.time}-${i}`}
                         ref={isActive ? activeLineRef : null}
-                        onClick={() => seekTo(Math.max(0, line.time - 0.1))}
+                        onClick={() => seekTo(Math.max(0, (line.time / (tempoScale || 1)) - 0.05))}
                         className={`block w-full text-center px-3 transition-all duration-150 ${
                           isActive
                             ? 'text-white text-xl sm:text-2xl font-bold scale-[1.03] drop-shadow-[0_0_16px_rgba(167,139,250,0.5)]'
