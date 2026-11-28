@@ -1,22 +1,26 @@
 import React, { useEffect, useState } from 'react';
-import { Home, Search, Library, Settings, Disc3 } from 'lucide-react';
+import { Home, Search, Users, Library, Settings, Disc3 } from 'lucide-react';
 import { useLibraryStore } from './stores/useLibraryStore';
 import { usePlayerStore } from './stores/usePlayerStore';
+import { musicProvider } from './providers/musicProvider';
+import { getHighResThumbnail } from './utils/format';
 import PlayerEngine from './components/PlayerEngine';
 import MiniPlayer from './components/MiniPlayer';
 import FullScreenPlayer from './components/FullScreenPlayer';
 import PlaylistModal from './components/PlaylistModal';
 import HomePage from './pages/HomePage';
 import SearchPage from './pages/SearchPage';
+import ArtistsPage from './pages/ArtistsPage';
 import LibraryPage from './pages/LibraryPage';
 import DetailView from './pages/DetailView';
 import SettingsPage from './pages/SettingsPage';
 
 const NAV_ITEMS = [
-  { id: 'home', label: 'Home', icon: Home },
-  { id: 'search', label: 'Search', icon: Search },
-  { id: 'library', label: 'Library', icon: Library },
-  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'home', label: 'Trang chủ', icon: Home },
+  { id: 'artists', label: 'Nghệ sĩ', icon: Users },
+  { id: 'search', label: 'Tìm kiếm', icon: Search },
+  { id: 'library', label: 'Thư viện', icon: Library },
+  { id: 'settings', label: 'Cài đặt', icon: Settings },
 ];
 
 export default function App() {
@@ -25,6 +29,7 @@ export default function App() {
   const [playlistModal, setPlaylistModal] = useState({ open: false, track: null });
   const hydrate = useLibraryStore((s) => s.hydrate);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const setFullScreen = usePlayerStore((s) => s.setFullScreen);
 
   useEffect(() => {
     hydrate();
@@ -47,6 +52,26 @@ export default function App() {
     setActiveTab(tab);
   };
 
+  // Allow clicking artist name from FullScreenPlayer to jump straight to that artist's profile
+  const openArtistFromTrack = async (track) => {
+    if (!track) return;
+    setFullScreen(false);
+    if (track.artistId) {
+      openDetail('artist', track.artistId, { name: track.artist, thumbnail: track.thumbnail });
+      return;
+    }
+    if (track.artist) {
+      const found = await musicProvider.findArtistByName(track.artist);
+      if (found?.id) {
+        openDetail('artist', found.id, found);
+        return;
+      }
+    }
+    switchTab('artists');
+  };
+
+  const ambientThumb = getHighResThumbnail(currentTrack?.thumbnail);
+
   return (
     <div className="min-h-screen aurora-canvas text-[#F4F5F8] flex selection:bg-violet-500/30 selection:text-white">
       {/* Subtle low-luminance ambient orbs behind the dark glass */}
@@ -56,11 +81,11 @@ export default function App() {
           className="aurora-orb absolute top-1/3 -right-32 w-[380px] h-[380px] rounded-full bg-blue-600/10 blur-[120px]"
           style={{ animationDelay: '-6s' }}
         />
-        {currentTrack?.thumbnail && (
+        {ambientThumb && (
           <div
-            className="absolute inset-0 opacity-[0.07] blur-[100px] scale-110 transition-all duration-1000"
+            className="absolute inset-0 opacity-[0.09] blur-[95px] saturate-[1.8] scale-110 transition-all duration-1000"
             style={{
-              backgroundImage: `url(${currentTrack.thumbnail})`,
+              backgroundImage: `url(${ambientThumb})`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
             }}
@@ -105,7 +130,7 @@ export default function App() {
 
         <div className="mt-auto pt-4 border-t border-white/[0.06] px-2">
           <div className="text-[11px] text-[#6E7285] flex items-center justify-between">
-            <span>Aurora v4.1</span>
+            <span>Aurora v4.2</span>
             <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               24/7
@@ -128,6 +153,8 @@ export default function App() {
             onOpenDetail={openDetail}
             onAddToPlaylist={(track) => setPlaylistModal({ open: true, track })}
           />
+        ) : activeTab === 'artists' ? (
+          <ArtistsPage onOpenDetail={openDetail} />
         ) : activeTab === 'search' ? (
           <SearchPage
             onOpenDetail={openDetail}
@@ -145,7 +172,7 @@ export default function App() {
       </main>
 
       {/* Mobile Floating Liquid Glass Bottom Dock */}
-      <nav className="lg:hidden fixed bottom-2.5 left-3 right-3 h-[60px] z-40 liquid-bar rounded-2xl flex items-center justify-around px-2">
+      <nav className="lg:hidden fixed bottom-2.5 left-3 right-3 h-[60px] z-40 liquid-bar rounded-2xl flex items-center justify-around px-1">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = !detail && activeTab === item.id;
@@ -153,11 +180,11 @@ export default function App() {
             <button
               key={item.id}
               onClick={() => switchTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 px-3.5 py-1.5 rounded-xl transition-all ${
+              className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-xl transition-all ${
                 active ? 'text-[#C4B5FD] bg-white/[0.08]' : 'text-[#8C90A4] hover:text-white'
               }`}
             >
-              <Icon className="w-5 h-5" />
+              <Icon className="w-[18px] h-[18px]" />
               <span className="text-[10px] font-medium">{item.label}</span>
             </button>
           );
@@ -165,7 +192,7 @@ export default function App() {
       </nav>
 
       <MiniPlayer />
-      <FullScreenPlayer />
+      <FullScreenPlayer onOpenArtist={openArtistFromTrack} />
 
       {playlistModal.open && (
         <PlaylistModal

@@ -13,14 +13,47 @@ import {
   Disc3,
   Trash2,
   RefreshCw,
+  Sparkles,
+  Image as ImageIcon,
+  Moon,
+  UserRound,
 } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { musicProvider } from '../providers/musicProvider';
-import { formatTime, parseLrc } from '../utils/format';
+import { formatTime, getHighResThumbnail, parseLrc } from '../utils/format';
 
-export default function FullScreenPlayer() {
+const SPECTRUM_BARS = [
+  { h: 14, dur: '0.92s', delay: '0.00s' },
+  { h: 24, dur: '0.78s', delay: '0.12s' },
+  { h: 32, dur: '1.05s', delay: '0.24s' },
+  { h: 20, dur: '0.84s', delay: '0.08s' },
+  { h: 38, dur: '0.95s', delay: '0.32s' },
+  { h: 28, dur: '0.74s', delay: '0.18s' },
+  { h: 42, dur: '1.12s', delay: '0.04s' },
+  { h: 30, dur: '0.82s', delay: '0.26s' },
+  { h: 44, dur: '0.96s', delay: '0.14s' },
+  { h: 26, dur: '0.76s', delay: '0.36s' },
+  { h: 36, dur: '1.02s', delay: '0.20s' },
+  { h: 46, dur: '0.88s', delay: '0.06s' },
+  { h: 34, dur: '0.98s', delay: '0.28s' },
+  { h: 42, dur: '0.80s', delay: '0.16s' },
+  { h: 26, dur: '1.08s', delay: '0.34s' },
+  { h: 38, dur: '0.86s', delay: '0.10s' },
+  { h: 30, dur: '0.94s', delay: '0.22s' },
+  { h: 22, dur: '0.79s', delay: '0.30s' },
+  { h: 32, dur: '1.04s', delay: '0.05s' },
+  { h: 18, dur: '0.90s', delay: '0.19s' },
+];
+
+const BACKDROP_MODES = [
+  { id: 'vivid', label: 'Sống động', icon: Sparkles },
+  { id: 'sharp', label: 'Nền rõ nét', icon: ImageIcon },
+  { id: 'minimal', label: 'Tối sâu', icon: Moon },
+];
+
+export default function FullScreenPlayer({ onOpenArtist }) {
   const isFullScreen = usePlayerStore((s) => s.isFullScreen);
   const fullScreenTab = usePlayerStore((s) => s.fullScreenTab);
   const setFullScreen = usePlayerStore((s) => s.setFullScreen);
@@ -48,7 +81,26 @@ export default function FullScreenPlayer() {
 
   const [lyricsData, setLyricsData] = useState(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
+  const [backdropMode, setBackdropMode] = useState(
+    () => localStorage.getItem('aurora_backdrop_mode') || 'vivid'
+  );
+  const [artSrc, setArtSrc] = useState('');
   const activeLineRef = useRef(null);
+
+  useEffect(() => {
+    if (!currentTrack?.thumbnail) {
+      setArtSrc('');
+      return;
+    }
+    setArtSrc(getHighResThumbnail(currentTrack.thumbnail));
+  }, [currentTrack?.id, currentTrack?.thumbnail]);
+
+  const cycleBackdrop = () => {
+    const idx = BACKDROP_MODES.findIndex((m) => m.id === backdropMode);
+    const next = BACKDROP_MODES[(idx + 1) % BACKDROP_MODES.length].id;
+    setBackdropMode(next);
+    localStorage.setItem('aurora_backdrop_mode', next);
+  };
 
   const loadLyrics = useCallback((track) => {
     if (!track?.id) return;
@@ -92,28 +144,87 @@ export default function FullScreenPlayer() {
   if (!isFullScreen || !currentTrack) return null;
 
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const activeBackdropInfo = BACKDROP_MODES.find((m) => m.id === backdropMode) || BACKDROP_MODES[0];
+  const BackdropIcon = activeBackdropInfo.icon;
+  const upNextTracks = queue.slice(currentIndex + 1, currentIndex + 4);
+  const currentLyricLine =
+    activeLineIndex >= 0 ? parsedLyrics[activeLineIndex]?.text : parsedLyrics[0]?.text || null;
 
   return (
     <div className="fixed inset-0 z-50 bg-[#06070B] flex flex-col overflow-hidden">
-      {/* Adaptive album-art atmosphere with dark obsidian vignette (prevents bright washout) */}
-      <div
-        className="absolute inset-0 opacity-30 blur-[80px] scale-125 pointer-events-none transition-all duration-700"
-        style={{
-          backgroundImage: currentTrack.thumbnail ? `url(${currentTrack.thumbnail})` : undefined,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-        }}
-      />
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(circle at 50% 25%, rgba(8,9,15,0.45) 0%, rgba(6,7,11,0.84) 68%, rgba(4,5,9,0.95) 100%)',
-        }}
-      />
+      {/* =========================================================
+          ADAPTIVE BACKDROP LAYER (3 selectable modes: Vivid / Sharp / Minimal)
+         ========================================================= */}
+      {artSrc && backdropMode === 'vivid' && (
+        <>
+          {/* Flowing multi-layer saturated artwork mesh (Apple Music style) */}
+          <div
+            className={`absolute -inset-16 opacity-60 blur-[52px] saturate-[2.1] contrast-[1.12] pointer-events-none transition-all duration-700 player-mesh-a ${
+              !isPlaying ? 'paused-anim' : ''
+            }`}
+            style={{
+              backgroundImage: `url(${artSrc})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
+          />
+          <div
+            className={`absolute -inset-24 opacity-45 blur-[70px] saturate-[2.4] mix-blend-screen pointer-events-none transition-all duration-700 player-mesh-b ${
+              !isPlaying ? 'paused-anim' : ''
+            }`}
+            style={{
+              backgroundImage: `url(${artSrc})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
+          />
+          {/* Balanced scrim keeping vivid edge colors while ensuring crisp text contrast */}
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 35%, rgba(8,9,16,0.28) 0%, rgba(6,7,12,0.62) 68%, rgba(4,5,9,0.82) 100%)',
+            }}
+          />
+        </>
+      )}
+
+      {artSrc && backdropMode === 'sharp' && (
+        <>
+          {/* Crisp, high-resolution full-bleed artwork background without muddy blur */}
+          <img
+            src={artSrc}
+            alt=""
+            aria-hidden="true"
+            onError={() => setArtSrc(currentTrack.thumbnail || '')}
+            className="absolute inset-0 w-full h-full object-cover object-center scale-[1.03] brightness-[0.44] contrast-[1.08] saturate-[1.2] pointer-events-none transition-all duration-700"
+          />
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(5,6,11,0.58) 0%, rgba(5,6,11,0.22) 45%, rgba(5,6,11,0.78) 100%)',
+            }}
+          />
+        </>
+      )}
+
+      {artSrc && backdropMode === 'minimal' && (
+        <>
+          <div
+            className="absolute inset-0 opacity-22 blur-[75px] scale-110 pointer-events-none"
+            style={{
+              backgroundImage: `url(${artSrc})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+            }}
+          />
+          <div className="absolute inset-0 bg-[#06070B]/80 pointer-events-none" />
+        </>
+      )}
 
       {/* Header */}
-      <div className="relative z-10 flex items-center justify-between px-5 pt-5 pb-3">
+      <div className="relative z-10 flex items-center justify-between px-4 sm:px-6 pt-4 sm:pt-5 pb-2 gap-2">
         <button
           onClick={() => setFullScreen(false)}
           className="p-2.5 rounded-full liquid-btn-ghost"
@@ -135,7 +246,7 @@ export default function FullScreenPlayer() {
                 key={tab.id}
                 onClick={() => setFullScreenTab(tab.id)}
                 className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all ${
-                  active ? 'liquid-pill-active' : 'text-[#9CA1B4] hover:text-white border border-transparent'
+                  active ? 'liquid-pill-active' : 'text-[#B2B7CA] hover:text-white border border-transparent'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -145,9 +256,23 @@ export default function FullScreenPlayer() {
           })}
         </div>
 
-        <button onClick={() => toggleFavorite(currentTrack)} className="p-2.5 rounded-full liquid-btn-ghost">
-          <Heart className={`w-5 h-5 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : 'text-white'}`} />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={cycleBackdrop}
+            className="px-3 py-2 rounded-full liquid-btn-ghost text-xs font-medium inline-flex items-center gap-1.5"
+            title="Đổi hiệu ứng nền (Sống động / Nền rõ nét / Tối sâu)"
+          >
+            <BackdropIcon className="w-3.5 h-3.5 text-[#C4B5FD]" />
+            <span className="hidden sm:inline">{activeBackdropInfo.label}</span>
+          </button>
+          <button
+            onClick={() => toggleFavorite(currentTrack)}
+            className="p-2.5 rounded-full liquid-btn-ghost"
+            title="Yêu thích"
+          >
+            <Heart className={`w-5 h-5 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : 'text-white'}`} />
+          </button>
+        </div>
       </div>
 
       {playerError && (
@@ -157,21 +282,199 @@ export default function FullScreenPlayer() {
       )}
 
       {/* Main Content Area */}
-      <div className="relative z-10 flex-1 overflow-y-auto px-6 py-4 flex flex-col items-center justify-center">
+      <div className="relative z-10 flex-1 overflow-y-auto no-scrollbar px-5 sm:px-8 py-3 flex flex-col items-center justify-center">
         {fullScreenTab === 'cover' && (
-          <div className="w-full max-w-sm flex flex-col items-center">
-            <div className="relative p-2 rounded-[32px] liquid-glass">
-              <img
-                src={currentTrack.thumbnail}
-                alt={currentTrack.title}
-                className={`w-68 h-68 sm:w-80 sm:h-80 rounded-[26px] object-cover shadow-[0_24px_60px_rgba(0,0,0,0.65)] transition-transform duration-500 ${
-                  isPlaying ? 'scale-100' : 'scale-[0.96] opacity-90'
-                }`}
-              />
+          <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            {/* LEFT / CENTER STAGE: Crisp HD Cover + Aura Halo + Vinyl + Spectrum Visualizer */}
+            <div className="lg:col-span-6 flex flex-col items-center">
+              <div className="relative group">
+                {/* Reactive colored glow halo matching artwork */}
+                {artSrc && (
+                  <div
+                    className={`absolute -inset-5 rounded-[40px] blur-2xl saturate-[1.8] pointer-events-none player-aura-pulse ${
+                      !isPlaying ? 'paused-anim opacity-30' : ''
+                    }`}
+                    style={{
+                      backgroundImage: `url(${artSrc})`,
+                      backgroundSize: 'cover',
+                      backgroundPosition: 'center',
+                    }}
+                  />
+                )}
+
+                {/* Subtle spinning vinyl peeking on the right when playing (desktop) */}
+                <div
+                  className={`hidden sm:flex items-center justify-center absolute top-1/2 -translate-y-1/2 -right-12 w-56 h-56 rounded-full bg-gradient-to-br from-[#161822] via-[#090A10] to-[#1D2030] border border-white/10 shadow-2xl transition-all duration-700 pointer-events-none ${
+                    isPlaying ? 'translate-x-0 opacity-95' : '-translate-x-10 opacity-0'
+                  }`}
+                >
+                  <div
+                    className={`w-full h-full rounded-full flex items-center justify-center vinyl-spin ${
+                      !isPlaying ? 'paused-anim' : ''
+                    }`}
+                    style={{
+                      background:
+                        'repeating-radial-gradient(circle at center, rgba(255,255,255,0.06) 0px, rgba(255,255,255,0.06) 1px, transparent 2px, transparent 6px)',
+                    }}
+                  >
+                    <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-white/20">
+                      {artSrc && <img src={artSrc} alt="" className="w-full h-full object-cover" />}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Crisp HD Cover Frame */}
+                <div className="relative p-2 rounded-[30px] liquid-glass shadow-[0_28px_70px_rgba(0,0,0,0.65)]">
+                  <img
+                    src={artSrc || currentTrack.thumbnail}
+                    alt={currentTrack.title}
+                    onError={() => {
+                      if (artSrc !== currentTrack.thumbnail) setArtSrc(currentTrack.thumbnail || '');
+                    }}
+                    className={`w-64 h-64 sm:w-80 sm:h-80 rounded-[24px] object-cover transition-transform duration-500 ${
+                      isPlaying ? 'scale-100' : 'scale-[0.97] opacity-90'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              {/* Animated 20-bar Audio Spectrum Visualizer */}
+              <div className="mt-6 h-10 flex items-end justify-center gap-1.5 px-4">
+                {SPECTRUM_BARS.map((bar, idx) => (
+                  <span
+                    key={idx}
+                    className={`spectrum-bar ${!isPlaying ? 'paused-anim opacity-30' : ''}`}
+                    style={{
+                      height: `${bar.h}px`,
+                      '--dur': bar.dur,
+                      '--delay': bar.delay,
+                    }}
+                  />
+                ))}
+              </div>
+
+              {/* Mobile Title & Artist & Live Single-Line Lyric Ticker */}
+              <div className="lg:hidden mt-4 text-center w-full max-w-sm space-y-1.5">
+                <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white truncate">
+                  {currentTrack.title}
+                </h2>
+                <button
+                  onClick={() => onOpenArtist && onOpenArtist(currentTrack)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-medium text-[#D2D6E6] transition-colors"
+                >
+                  <UserRound className="w-3.5 h-3.5 text-[#C4B5FD]" />
+                  <span className="truncate max-w-[220px]">{currentTrack.artist}</span>
+                </button>
+                {currentLyricLine && (
+                  <button
+                    onClick={() => setFullScreenTab('lyrics')}
+                    className="block mx-auto pt-1 text-xs text-[#C4B5FD]/90 hover:text-white truncate max-w-xs transition-colors"
+                  >
+                    ♪ {currentLyricLine}
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="mt-7 text-center w-full px-2">
-              <h2 className="text-2xl font-extrabold tracking-tight text-white truncate">{currentTrack.title}</h2>
-              <p className="text-sm text-[#A2A7BC] mt-1.5 truncate">{currentTrack.artist}</p>
+
+            {/* RIGHT STAGE (Desktop Live Info + Synced Lyrics Preview + Up Next) */}
+            <div className="hidden lg:flex lg:col-span-6 flex-col gap-5">
+              <div className="space-y-2.5">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full liquid-glass text-[11px] font-semibold tracking-wider uppercase text-[#C4B5FD]">
+                  <span className={`w-2 h-2 rounded-full ${isPlaying ? 'bg-emerald-400 animate-pulse' : 'bg-white/40'}`} />
+                  {isPlaying ? 'Đang phát • Hi-Res Audio' : 'Đang tạm dừng'}
+                </div>
+                <h2 className="text-3xl xl:text-4xl font-extrabold tracking-tight text-white leading-tight line-clamp-2">
+                  {currentTrack.title}
+                </h2>
+                <button
+                  onClick={() => onOpenArtist && onOpenArtist(currentTrack)}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full liquid-btn-ghost text-sm font-medium"
+                  title="Xem trang nghệ sĩ"
+                >
+                  <UserRound className="w-4 h-4 text-[#C4B5FD]" />
+                  <span>{currentTrack.artist}</span>
+                </button>
+              </div>
+
+              {/* Live Synced Lyrics Spotlight Card */}
+              <div
+                onClick={() => setFullScreenTab('lyrics')}
+                className="p-5 rounded-3xl liquid-glass cursor-pointer hover:border-violet-400/35 transition-all space-y-2.5"
+              >
+                <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-[#9CA1B4]">
+                  <span className="inline-flex items-center gap-1.5 text-[#C4B5FD] font-semibold">
+                    <Mic2 className="w-3.5 h-3.5" /> Lời bài hát trực tiếp
+                  </span>
+                  <span>Xem toàn bộ →</span>
+                </div>
+
+                {lyricsLoading ? (
+                  <div className="space-y-2 py-2">
+                    <div className="h-4 w-3/4 rounded-full bg-white/10 animate-pulse" />
+                    <div className="h-4 w-1/2 rounded-full bg-white/5 animate-pulse" />
+                  </div>
+                ) : parsedLyrics.length > 0 ? (
+                  <div className="space-y-1.5 min-h-[72px] flex flex-col justify-center">
+                    {activeLineIndex > 0 && (
+                      <p className="text-xs text-white/40 truncate">
+                        {parsedLyrics[activeLineIndex - 1]?.text}
+                      </p>
+                    )}
+                    <p className="text-lg font-bold text-white leading-snug drop-shadow-[0_0_14px_rgba(167,139,250,0.45)] line-clamp-2">
+                      {parsedLyrics[Math.max(0, activeLineIndex)]?.text}
+                    </p>
+                    {parsedLyrics[Math.max(0, activeLineIndex) + 1] && (
+                      <p className="text-xs text-white/50 truncate">
+                        {parsedLyrics[Math.max(0, activeLineIndex) + 1]?.text}
+                      </p>
+                    )}
+                  </div>
+                ) : lyricsData?.plainLyrics ? (
+                  <p className="text-sm text-white/75 line-clamp-3 leading-relaxed">
+                    {lyricsData.plainLyrics}
+                  </p>
+                ) : (
+                  <p className="text-xs text-[#8E93A8] py-2">
+                    Chưa có lời cho bài này — bấm để thử tìm lại hoặc tận hưởng giai điệu.
+                  </p>
+                )}
+              </div>
+
+              {/* Compact Up Next Preview */}
+              {upNextTracks.length > 0 && (
+                <div className="p-4 rounded-3xl liquid-glass space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-[#9CA1B4] px-1">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <ListMusic className="w-3.5 h-3.5 text-[#93C5FD]" /> Tiếp theo trong hàng đợi
+                    </span>
+                    <button
+                      onClick={() => setFullScreenTab('queue')}
+                      className="text-[#C4B5FD] hover:text-white"
+                    >
+                      Tất cả ({queue.length})
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    {upNextTracks.slice(0, 2).map((item, idx) => (
+                      <button
+                        key={`${item.id}-${idx}`}
+                        onClick={() => playTrack(item, queue, true)}
+                        className="w-full flex items-center gap-3 p-2 rounded-2xl hover:bg-white/[0.08] text-left transition-colors"
+                      >
+                        <img
+                          src={getHighResThumbnail(item.thumbnail)}
+                          alt={item.title}
+                          className="w-9 h-9 rounded-lg object-cover border border-white/10 flex-shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-white truncate">{item.title}</div>
+                          <div className="text-[11px] text-[#9CA1B4] truncate">{item.artist}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -183,14 +486,14 @@ export default function FullScreenPlayer() {
                 <div className="h-5 w-48 mx-auto rounded-full bg-white/[0.08] animate-pulse" />
                 <div className="h-5 w-64 mx-auto rounded-full bg-white/[0.06] animate-pulse" />
                 <div className="h-5 w-52 mx-auto rounded-full bg-white/[0.05] animate-pulse" />
-                <p className="text-[#8E93A8] text-xs pt-2">Đang tìm lời bài hát (LRCLIB & YouTube Music)...</p>
+                <p className="text-[#9CA1B4] text-xs pt-2">Đang tìm lời bài hát (LRCLIB & YouTube Music)...</p>
               </div>
             )}
 
             {!lyricsLoading && parsedLyrics.length > 0 && (
               <>
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full liquid-glass text-[11px] uppercase tracking-wider text-[#C4B5FD]">
-                  <span>Lời đồng bộ • {lyricsData?.source}</span>
+                  <span>Lời đồng bộ • {lyricsData?.source} (Chạm dòng để tua)</span>
                 </div>
                 <div className="space-y-4 py-4">
                   {parsedLyrics.map((line, i) => {
@@ -203,10 +506,10 @@ export default function FullScreenPlayer() {
                         onClick={() => seekTo(line.time)}
                         className={`block w-full text-center px-3 transition-all duration-300 ${
                           isActive
-                            ? 'text-white text-xl sm:text-2xl font-bold scale-[1.03] drop-shadow-[0_0_16px_rgba(167,139,250,0.45)]'
+                            ? 'text-white text-xl sm:text-2xl font-bold scale-[1.03] drop-shadow-[0_0_16px_rgba(167,139,250,0.5)]'
                             : isNear
-                            ? 'text-white/55 text-base sm:text-lg hover:text-white/85'
-                            : 'text-white/30 text-base sm:text-lg blur-[0.4px] hover:blur-0 hover:text-white/75'
+                            ? 'text-white/60 text-base sm:text-lg hover:text-white/90'
+                            : 'text-white/35 text-base sm:text-lg hover:text-white/80'
                         }`}
                       >
                         {line.text}
@@ -222,7 +525,7 @@ export default function FullScreenPlayer() {
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full liquid-glass text-[11px] uppercase tracking-wider text-[#93C5FD]">
                   <span>Lời bài hát • {lyricsData?.source}</span>
                 </div>
-                <pre className="whitespace-pre-wrap font-sans text-base sm:text-lg text-white/85 leading-relaxed max-w-xl mx-auto">
+                <pre className="whitespace-pre-wrap font-sans text-base sm:text-lg text-white/90 leading-relaxed max-w-xl mx-auto">
                   {lyricsData.plainLyrics}
                 </pre>
               </div>
@@ -230,7 +533,7 @@ export default function FullScreenPlayer() {
 
             {!lyricsLoading && !lyricsData?.found && (
               <div className="py-12 space-y-4">
-                <p className="text-[#8E93A8] text-sm">
+                <p className="text-[#9CA1B4] text-sm">
                   Chưa có lời cho bài hát này (nhạc không lời, bản remix DJ hoặc chưa có trên kho lời).
                 </p>
                 <button
@@ -246,7 +549,7 @@ export default function FullScreenPlayer() {
 
         {fullScreenTab === 'queue' && (
           <div className="w-full max-w-xl h-full overflow-y-auto space-y-2 pr-1">
-            <div className="text-xs uppercase tracking-wider text-[#8E93A8] mb-3 px-1">
+            <div className="text-xs uppercase tracking-wider text-[#B2B7CA] mb-3 px-1">
               Hàng đợi phát ({queue.length} bài)
             </div>
             {queue.map((item, idx) => (
@@ -256,20 +559,24 @@ export default function FullScreenPlayer() {
                 className={`flex items-center gap-3 p-2.5 rounded-2xl cursor-pointer transition-all ${
                   idx === currentIndex
                     ? 'liquid-pill-active'
-                    : 'liquid-glass hover:border-white/20'
+                    : 'liquid-glass hover:border-white/25'
                 }`}
               >
-                <img src={item.thumbnail} alt={item.title} className="w-10 h-10 rounded-xl object-cover border border-white/10" />
+                <img
+                  src={getHighResThumbnail(item.thumbnail)}
+                  alt={item.title}
+                  className="w-10 h-10 rounded-xl object-cover border border-white/10"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium truncate text-white">{item.title}</div>
-                  <div className="text-xs text-[#9CA1B4] truncate">{item.artist}</div>
+                  <div className="text-xs text-[#B2B7CA] truncate">{item.artist}</div>
                 </div>
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
                     removeFromQueue(idx);
                   }}
-                  className="p-2 rounded-xl text-[#8E93A8] hover:text-red-400 hover:bg-white/[0.06]"
+                  className="p-2 rounded-xl text-[#9CA1B4] hover:text-red-400 hover:bg-white/[0.06]"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -280,9 +587,9 @@ export default function FullScreenPlayer() {
       </div>
 
       {/* Controls Footer */}
-      <div className="relative z-10 px-6 pb-8 pt-3 max-w-xl w-full mx-auto">
-        <div className="p-5 rounded-3xl liquid-bar">
-          <div className="flex items-center gap-3 text-xs text-[#9498AC] tabular-nums">
+      <div className="relative z-10 px-5 sm:px-6 pb-6 sm:pb-7 pt-2 max-w-2xl w-full mx-auto">
+        <div className="p-4 sm:p-5 rounded-3xl liquid-bar">
+          <div className="flex items-center gap-3 text-xs text-[#B2B7CA] tabular-nums">
             <span className="w-10 text-right">{formatTime(currentTime)}</span>
             <input
               type="range"
@@ -292,17 +599,17 @@ export default function FullScreenPlayer() {
               onChange={(e) => seekTo(Number(e.target.value))}
               className="flex-1 liquid-range"
               style={{
-                background: `linear-gradient(to right, #A78BFA 0%, #60A5FA ${pct}%, rgba(255,255,255,0.14) ${pct}%)`,
+                background: `linear-gradient(to right, #A78BFA 0%, #60A5FA ${pct}%, rgba(255,255,255,0.16) ${pct}%)`,
               }}
             />
             <span className="w-10">{formatTime(duration)}</span>
           </div>
 
-          <div className="mt-5 flex items-center justify-between px-1">
+          <div className="mt-4 flex items-center justify-between px-1 sm:px-4">
             <button
               onClick={toggleShuffle}
               className={`p-2 rounded-xl transition-colors ${
-                shuffle ? 'text-[#C4B5FD] bg-violet-500/15' : 'text-[#8E93A8] hover:text-white'
+                shuffle ? 'text-[#C4B5FD] bg-violet-500/20' : 'text-[#9CA1B4] hover:text-white'
               }`}
             >
               <Shuffle className="w-5 h-5" />
@@ -312,7 +619,7 @@ export default function FullScreenPlayer() {
             </button>
             <button
               onClick={togglePlay}
-              className="w-16 h-16 rounded-full bg-white text-[#06070B] flex items-center justify-center shadow-[0_12px_30px_rgba(255,255,255,0.22)] hover:scale-105 active:scale-95 transition-transform"
+              className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white text-[#06070B] flex items-center justify-center shadow-[0_12px_30px_rgba(255,255,255,0.25)] hover:scale-105 active:scale-95 transition-transform"
             >
               {isPlaying ? <Pause className="w-7 h-7 fill-current" /> : <Play className="w-7 h-7 fill-current ml-1" />}
             </button>
@@ -322,7 +629,7 @@ export default function FullScreenPlayer() {
             <button
               onClick={cycleRepeat}
               className={`p-2 rounded-xl relative transition-colors ${
-                repeat !== 'off' ? 'text-[#C4B5FD] bg-violet-500/15' : 'text-[#8E93A8] hover:text-white'
+                repeat !== 'off' ? 'text-[#C4B5FD] bg-violet-500/20' : 'text-[#9CA1B4] hover:text-white'
               }`}
             >
               <Repeat className="w-5 h-5" />

@@ -12,6 +12,25 @@ export function getGreeting() {
   return 'Chào buổi tối';
 }
 
+/**
+ * Upgrade Google/YouTube Music & Audius artwork URLs to crisp 1000-1200px HD
+ * so covers and full-screen backgrounds stay sharp instead of blurry.
+ */
+export function getHighResThumbnail(url) {
+  if (!url || typeof url !== 'string') return '';
+  if ((url.includes('lh3.googleusercontent.com') || url.includes('yt3.ggpht.com')) && url.includes('=')) {
+    const base = url.split('=')[0];
+    return `${base}=w1200-h1200-l95-rj`;
+  }
+  if (url.includes('150x150.jpg') || url.includes('480x480.jpg')) {
+    return url.replace(/(150x150|480x480)\.jpg/i, '1000x1000.jpg');
+  }
+  if (url.includes('i.ytimg.com/vi/') && /\/(default|mqdefault)\.jpg/.test(url)) {
+    return url.replace(/\/(default|mqdefault)\.jpg/, '/hqdefault.jpg');
+  }
+  return url;
+}
+
 export function parseLrc(lrcText) {
   if (!lrcText) return [];
   const lines = lrcText.split(/\r?\n/);

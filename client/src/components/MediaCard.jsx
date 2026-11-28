@@ -1,22 +1,35 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Play } from 'lucide-react';
+import { getHighResThumbnail } from '../utils/format';
 
-export default function MediaCard({ item, onClick, isArtist = false }) {
+export default function MediaCard({ item, onClick, isArtist = false, fullWidth = false }) {
+  const hdThumb = getHighResThumbnail(item.thumbnail);
+  const [src, setSrc] = useState(hdThumb);
+
+  React.useEffect(() => {
+    setSrc(getHighResThumbnail(item.thumbnail));
+  }, [item.thumbnail]);
+
   return (
     <button
       onClick={onClick}
-      className="group flex-shrink-0 w-40 sm:w-44 text-left p-3 rounded-2xl liquid-card"
+      className={`group text-left p-3 rounded-2xl liquid-card ${
+        fullWidth ? 'w-full' : 'flex-shrink-0 w-40 sm:w-44'
+      }`}
     >
       <div
-        className={`relative w-full aspect-square mb-3 overflow-hidden bg-black/40 border border-white/[0.06] ${
+        className={`relative w-full aspect-square mb-3 overflow-hidden bg-black/40 border border-white/[0.08] ${
           isArtist ? 'rounded-full' : 'rounded-xl'
         }`}
       >
-        {item.thumbnail ? (
+        {src ? (
           <img
-            src={item.thumbnail}
+            src={src}
             alt={item.title || item.name}
             loading="lazy"
+            onError={() => {
+              if (src !== item.thumbnail) setSrc(item.thumbnail || '');
+            }}
             className="w-full h-full object-cover group-hover:scale-[1.06] transition-transform duration-500 ease-out"
           />
         ) : (
@@ -27,11 +40,11 @@ export default function MediaCard({ item, onClick, isArtist = false }) {
           <Play className="w-4 h-4 fill-current ml-0.5" />
         </div>
       </div>
-      <div className="font-semibold text-sm text-[#F4F5F8] truncate group-hover:text-white transition-colors">
+      <div className={`font-semibold text-sm text-[#F4F5F8] truncate group-hover:text-white transition-colors ${isArtist ? 'text-center' : ''}`}>
         {item.title || item.name}
       </div>
-      <div className="text-xs text-[#8E93A8] truncate mt-0.5">
-        {item.artist || item.author || item.year || item.subscribers || (isArtist ? 'Nghệ sĩ' : '')}
+      <div className={`text-xs text-[#8E93A8] truncate mt-0.5 ${isArtist ? 'text-center' : ''}`}>
+        {item.artist || item.author || item.category || item.subscribers || item.year || (isArtist ? 'Nghệ sĩ' : '')}
       </div>
     </button>
   );

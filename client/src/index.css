@@ -292,3 +292,65 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.2);
 }
+
+
+/* =========================================================
+   Vivid Living Player Animations (v4.2)
+   ========================================================= */
+@keyframes auroraDriftA {
+  0% { transform: translate3d(-6%, -4%, 0) scale(1.22) rotate(0deg); }
+  50% { transform: translate3d(6%, 5%, 0) scale(1.34) rotate(8deg); }
+  100% { transform: translate3d(-6%, -4%, 0) scale(1.22) rotate(0deg); }
+}
+
+@keyframes auroraDriftB {
+  0% { transform: translate3d(7%, 5%, 0) scale(1.28) rotate(0deg); }
+  50% { transform: translate3d(-7%, -5%, 0) scale(1.18) rotate(-10deg); }
+  100% { transform: translate3d(7%, 5%, 0) scale(1.28) rotate(0deg); }
+}
+
+@keyframes coverAuraPulse {
+  0%, 100% { transform: scale(1); opacity: 0.58; }
+  50% { transform: scale(1.07); opacity: 0.85; }
+}
+
+@keyframes vinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes waveDance {
+  0%, 100% { transform: scaleY(0.22); opacity: 0.65; }
+  45% { transform: scaleY(1); opacity: 1; }
+  75% { transform: scaleY(0.5); opacity: 0.85; }
+}
+
+.player-mesh-a {
+  animation: auroraDriftA 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.player-mesh-b {
+  animation: auroraDriftB 28s ease-in-out infinite;
+  will-change: transform;
+}
+
+.player-aura-pulse {
+  animation: coverAuraPulse 4.5s ease-in-out infinite;
+}
+
+.vinyl-spin {
+  animation: vinylSpin 14s linear infinite;
+}
+
+.paused-anim {
+  animation-play-state: paused !important;
+}
+
+.spectrum-bar {
+  width: 3px;
+  border-radius: 9999px;
+  transform-origin: bottom;
+  background: linear-gradient(to top, rgba(139, 92, 246, 0.85), rgba(96, 165, 250, 0.95), rgba(244, 245, 248, 0.95));
+  animation: waveDance var(--dur, 1.1s) ease-in-out var(--delay, 0s) infinite;
+}

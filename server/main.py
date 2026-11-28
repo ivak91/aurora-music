@@ -103,11 +103,16 @@ lyrics_cache = HybridCache("lyrics", maxsize=500, ttl=86400)  # 24 hours
 def pick_thumbnail(thumbnails: Optional[List[Dict[str, Any]]]) -> str:
     if not thumbnails:
         return ""
-    best = thumbnails[-1]
-    url = best.get("url", "")
-    if "lh3.googleusercontent.com" in url and "=w" in url:
+    # Pick the largest resolution thumbnail available
+    best = max(
+        thumbnails,
+        key=lambda t: (t.get("width") or 0) * (t.get("height") or 0),
+        default=thumbnails[-1],
+    )
+    url = best.get("url", "") or ""
+    if ("lh3.googleusercontent.com" in url or "yt3.ggpht.com" in url) and "=" in url:
         base = url.split("=")[0]
-        return f"{base}=w544-h544-l90-rj"
+        return f"{base}=w1200-h1200-l95-rj"
     return url
 
 
@@ -158,7 +163,7 @@ def safe_search(query: str, filter_type: str = "songs", limit: int = 12) -> List
 def health_check():
     return {
         "status": "ok",
-        "version": "4.0.0",
+        "version": "4.2.0",
         "provider": "ytmusicapi",
         "ytmusicapiVersion": getattr(ytmusicapi, "__version__", "unknown"),
         "cache": home_cache.backend_name,
@@ -440,6 +445,137 @@ def get_up_next(request: Request, video_id: str, limit: int = 20):
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Watch playlist error: {e}")
+
+
+
+artists_explore_cache = HybridCache("artists_explore", maxsize=24, ttl=3600)
+
+ARTIST_CATALOG = {
+    "usuk": [
+        "The Weeknd", "Taylor Swift", "Billie Eilish", "Bruno Mars",
+        "Kendrick Lamar", "Drake", "Travis Scott", "Ariana Grande",
+        "Post Malone", "SZA", "Justin Bieber", "Eminem",
+    ],
+    "kpop": [
+        "BTS", "BLACKPINK", "G-DRAGON", "IU",
+        "aespa", "NewJeans", "SEVENTEEN", "BIGBANG",
+        "Jung Kook", "ROSÉ", "Stray Kids", "TWICE",
+    ],
+    "jpop": [
+        "YOASOBI", "Kenshi Yonezu", "Fujii Kaze", "Ado",
+        "Official HIGE DANDism", "LiSA", "Eve", "RADWIMPS",
+        "King Gnu", "Vaundy", "aimyon", "Yorushika",
+    ],
+    "edm": [
+        "Alan Walker", "Martin Garrix", "Avicii", "Calvin Harris",
+        "Marshmello", "The Chainsmokers", "Kygo", "Illenium",
+        "David Guetta", "Skrillex", "Zedd", "Tiësto",
+    ],
+    "vn": [
+        "RPT MCK", "Sơn Tùng M-TP", "HIEUTHUHAI", "SOOBIN",
+        "Đen Vâu", "Obito", "Low G", "Wxrdie",
+        "tlinh", "Vũ.", "MONO", "Mỹ Tâm",
+    ],
+}
+
+ARTIST_CATEGORY_LABELS = {
+    "usuk": "US-UK & Quốc tế",
+    "kpop": "K-Pop",
+    "jpop": "J-Pop & Anime",
+    "edm": "EDM & DJ",
+    "vn": "Việt Nam & Rap Việt",
+}
+
+
+def fetch_artist_list(names: List[str], tag: str) -> List[Dict[str, Any]]:
+    results = []
+    seen = set()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [(name, pool.submit(safe_search, name, "artists", 2)) for name in names]
+        for artist_name, fut in futures:
+            try:
+                found = fut.result()
+            except Exception:
+                found = []
+            if found:
+                entry = found[0]
+                aid = entry.get("browseId")
+                if aid and aid not in seen:
+                    seen.add(aid)
+                    results.append({
+                        "id": aid,
+                        "name": entry.get("artist") or entry.get("title") or artist_name,
+                        "subscribers": entry.get("subscribers") or tag,
+                        "category": tag,
+                        "thumbnail": pick_thumbnail(entry.get("thumbnails")),
+                        "type": "artist",
+                    })
+    return results
+
+
+@app.get("/api/artists/explore")
+@limiter.limit(RATE_LIMIT)
+def explore_artists(
+    request: Request,
+    category: str = Query("all", pattern="^(all|usuk|kpop|jpop|edm|vn)$"),
+):
+    """Khám phá nghệ sĩ quốc tế & đa thể loại (US-UK, K-Pop, J-Pop, EDM, Việt Nam)."""
+    cache_key = f"cat:{category}"
+    cached = artists_explore_cache.get(cache_key)
+    if cached:
+        return cached
+
+    if category == "all":
+        # Curated international-first spotlight mix across all categories
+        mixed_pairs = [
+            ("The Weeknd", "US-UK"),
+            ("Taylor Swift", "US-UK"),
+            ("Billie Eilish", "US-UK"),
+            ("Kendrick Lamar", "US-UK"),
+            ("Bruno Mars", "US-UK"),
+            ("Drake", "US-UK"),
+            ("BTS", "K-Pop"),
+            ("BLACKPINK", "K-Pop"),
+            ("G-DRAGON", "K-Pop"),
+            ("aespa", "K-Pop"),
+            ("YOASOBI", "J-Pop"),
+            ("Fujii Kaze", "J-Pop"),
+            ("Alan Walker", "EDM & DJ"),
+            ("Avicii", "EDM & DJ"),
+            ("RPT MCK", "Việt Nam"),
+            ("Sơn Tùng M-TP", "Việt Nam"),
+        ]
+        artists = []
+        seen = set()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = [(n, c, pool.submit(safe_search, n, "artists", 2)) for n, c in mixed_pairs]
+            for name, tag, fut in futures:
+                try:
+                    found = fut.result()
+                except Exception:
+                    found = []
+                if found:
+                    entry = found[0]
+                    aid = entry.get("browseId")
+                    if aid and aid not in seen:
+                        seen.add(aid)
+                        artists.append({
+                            "id": aid,
+                            "name": entry.get("artist") or entry.get("title") or name,
+                            "subscribers": entry.get("subscribers") or tag,
+                            "category": tag,
+                            "thumbnail": pick_thumbnail(entry.get("thumbnails")),
+                            "type": "artist",
+                        })
+        payload = {"category": "all", "label": "Nghệ sĩ Toàn cầu", "artists": artists}
+    else:
+        names = ARTIST_CATALOG.get(category, ARTIST_CATALOG["usuk"])
+        label = ARTIST_CATEGORY_LABELS.get(category, "Nghệ sĩ")
+        artists = fetch_artist_list(names, label)
+        payload = {"category": category, "label": label, "artists": artists}
+
+    artists_explore_cache.set(cache_key, payload)
+    return payload
 
 
 @app.get("/api/artist/{browse_id}")

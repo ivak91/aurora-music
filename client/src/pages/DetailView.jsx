@@ -3,6 +3,7 @@ import { ArrowLeft, Play, Shuffle, Heart, ArrowUp, ArrowDown, Trash2 } from 'luc
 import { musicProvider } from '../providers/musicProvider';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
+import { getHighResThumbnail } from '../utils/format';
 import TrackRow from '../components/TrackRow';
 import MediaCard from '../components/MediaCard';
 
@@ -52,6 +53,7 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
   const localPlaylist = detail.type === 'local-playlist' ? playlists.find((p) => p.id === detail.id) : null;
   const viewData = detail.type === 'local-playlist' ? localPlaylist : data;
   const tracks = viewData?.tracks || viewData?.songs || [];
+  const hdThumb = getHighResThumbnail(viewData?.thumbnail || detail?.meta?.thumbnail);
 
   const isFollowed = detail.type === 'artist' && followedArtists.some((a) => a.id === detail.id);
   const isSavedAlbum = detail.type === 'album' && savedAlbums.some((a) => a.id === detail.id);
@@ -66,36 +68,51 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
       </button>
 
       {loading ? (
-        <div className="h-48 rounded-3xl liquid-glass animate-pulse" />
+        <div className="h-52 rounded-3xl liquid-glass animate-pulse" />
       ) : !viewData ? (
         <p className="text-sm text-[#8E93A8]">Không thể tải dữ liệu chi tiết. Hãy kiểm tra kết nối Backend.</p>
       ) : (
         <>
-          <div className="flex flex-col sm:flex-row items-center sm:items-end gap-5 p-6 rounded-3xl liquid-glass">
-            {viewData.thumbnail ? (
-              <img
-                src={viewData.thumbnail}
-                alt={viewData.title || viewData.name}
-                className={`w-36 h-36 sm:w-44 sm:h-44 object-cover shadow-2xl border border-white/10 ${
-                  detail.type === 'artist' ? 'rounded-full' : 'rounded-2xl'
-                }`}
-              />
-            ) : (
-              <div
-                className={`w-36 h-36 rounded-2xl bg-gradient-to-br ${
-                  viewData.gradient || 'from-violet-600 to-blue-600'
-                } border border-white/15`}
-              />
+          {/* Hero Header with Crisp Tinted Artwork Backdrop */}
+          <div className="relative overflow-hidden flex flex-col sm:flex-row items-center sm:items-end gap-5 p-6 rounded-3xl liquid-glass">
+            {hdThumb && (
+              <>
+                <img
+                  src={hdThumb}
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover object-center opacity-25 scale-105 blur-[18px] saturate-[1.8] pointer-events-none"
+                />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#07080E]/85 via-[#07080E]/60 to-[#07080E]/80 pointer-events-none" />
+              </>
             )}
 
-            <div className="flex-1 text-center sm:text-left space-y-2">
+            <div className="relative z-10 flex-shrink-0">
+              {hdThumb ? (
+                <img
+                  src={hdThumb}
+                  alt={viewData.title || viewData.name}
+                  className={`w-36 h-36 sm:w-44 sm:h-44 object-cover shadow-2xl border border-white/15 ${
+                    detail.type === 'artist' ? 'rounded-full' : 'rounded-2xl'
+                  }`}
+                />
+              ) : (
+                <div
+                  className={`w-36 h-36 rounded-2xl bg-gradient-to-br ${
+                    viewData.gradient || 'from-violet-600 to-blue-600'
+                  } border border-white/15`}
+                />
+              )}
+            </div>
+
+            <div className="relative z-10 flex-1 text-center sm:text-left space-y-2">
               <div className="text-xs font-semibold uppercase tracking-wider text-[#C4B5FD]">
                 {detail.type === 'artist' ? 'Nghệ sĩ' : detail.type === 'album' ? 'Album' : 'Playlist'}
               </div>
               <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
                 {viewData.title || viewData.name}
               </h1>
-              <p className="text-xs text-[#9498AC] line-clamp-2">
+              <p className="text-xs text-[#B2B7CA] line-clamp-2">
                 {viewData.artist || viewData.author || viewData.subscribers || viewData.description}
                 {viewData.year ? ` • ${viewData.year}` : ''}
               </p>
@@ -120,7 +137,7 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
                 {detail.type === 'artist' && (
                   <button
                     onClick={() =>
-                      toggleFollowArtist({ id: viewData.id, name: viewData.name, thumbnail: viewData.thumbnail })
+                      toggleFollowArtist({ id: viewData.id, name: viewData.name, thumbnail: hdThumb })
                     }
                     className={`px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2 ${
                       isFollowed ? 'liquid-pill-active' : 'liquid-btn-ghost'
@@ -137,7 +154,7 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
                         id: viewData.id,
                         title: viewData.title,
                         artist: viewData.artist,
-                        thumbnail: viewData.thumbnail,
+                        thumbnail: hdThumb,
                       })
                     }
                     className={`px-4 py-2.5 rounded-full text-sm inline-flex items-center gap-2 ${
@@ -152,37 +169,42 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
             </div>
           </div>
 
-          <div className="p-2 sm:p-3 rounded-3xl liquid-glass space-y-1">
-            {tracks.map((track, idx) => (
-              <div key={`${track.id}-${idx}`} className="flex items-center gap-1">
-                <div className="flex-1 min-w-0">
-                  <TrackRow track={track} index={idx} list={tracks} onAddToPlaylist={onAddToPlaylist} />
-                </div>
-                {detail.type === 'local-playlist' && (
-                  <div className="flex items-center gap-0.5">
-                    <button
-                      onClick={() => moveTrackInPlaylist(viewData.id, idx, -1)}
-                      className="p-1.5 rounded-lg text-[#8E93A8] hover:text-white hover:bg-white/[0.08]"
-                    >
-                      <ArrowUp className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => moveTrackInPlaylist(viewData.id, idx, 1)}
-                      className="p-1.5 rounded-lg text-[#8E93A8] hover:text-white hover:bg-white/[0.08]"
-                    >
-                      <ArrowDown className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => removeTrackFromPlaylist(viewData.id, track.id)}
-                      className="p-1.5 rounded-lg text-[#8E93A8] hover:text-red-400 hover:bg-white/[0.08]"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+          {tracks.length > 0 && (
+            <section className="space-y-2.5">
+              {detail.type === 'artist' && <h2 className="text-lg font-bold text-white px-1">Bài hát nổi bật</h2>}
+              <div className="p-2 sm:p-3 rounded-3xl liquid-glass space-y-1">
+                {tracks.map((track, idx) => (
+                  <div key={`${track.id}-${idx}`} className="flex items-center gap-1">
+                    <div className="flex-1 min-w-0">
+                      <TrackRow track={track} index={idx} list={tracks} onAddToPlaylist={onAddToPlaylist} />
+                    </div>
+                    {detail.type === 'local-playlist' && (
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          onClick={() => moveTrackInPlaylist(viewData.id, idx, -1)}
+                          className="p-1.5 rounded-lg text-[#8E93A8] hover:text-white hover:bg-white/[0.08]"
+                        >
+                          <ArrowUp className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => moveTrackInPlaylist(viewData.id, idx, 1)}
+                          className="p-1.5 rounded-lg text-[#8E93A8] hover:text-white hover:bg-white/[0.08]"
+                        >
+                          <ArrowDown className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => removeTrackFromPlaylist(viewData.id, track.id)}
+                          className="p-1.5 rounded-lg text-[#8E93A8] hover:text-red-400 hover:bg-white/[0.08]"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
                   </div>
-                )}
+                ))}
               </div>
-            ))}
-          </div>
+            </section>
+          )}
 
           {viewData.albums?.length > 0 && (
             <section className="space-y-3">
@@ -190,6 +212,17 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
               <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-2">
                 {viewData.albums.map((al) => (
                   <MediaCard key={al.id} item={al} onClick={() => onOpenDetail('album', al.id, al)} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {viewData.singles?.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-bold text-white">Đĩa đơn & EP</h2>
+              <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-2">
+                {viewData.singles.map((sg) => (
+                  <MediaCard key={sg.id} item={sg} onClick={() => onOpenDetail('album', sg.id, sg)} />
                 ))}
               </div>
             </section>

@@ -16,7 +16,7 @@ import {
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
-import { formatTime } from '../utils/format';
+import { formatTime, getHighResThumbnail } from '../utils/format';
 
 export default function MiniPlayer() {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
@@ -54,7 +54,7 @@ export default function MiniPlayer() {
       >
         <div className="flex items-center gap-3">
           <img
-            src={currentTrack.thumbnail}
+            src={getHighResThumbnail(currentTrack.thumbnail)}
             alt={currentTrack.title}
             className="w-11 h-11 rounded-xl object-cover flex-shrink-0 border border-white/10"
           />
@@ -90,7 +90,7 @@ export default function MiniPlayer() {
         >
           <div className="relative flex-shrink-0">
             <img
-              src={currentTrack.thumbnail}
+              src={getHighResThumbnail(currentTrack.thumbnail)}
               alt={currentTrack.title}
               className="w-12 h-12 rounded-xl object-cover border border-white/10 shadow-lg group-hover:scale-105 transition-transform duration-300"
             />
