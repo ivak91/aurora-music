@@ -286,3 +286,45 @@ export function isLikelyMusicVideo(track) {
   }
   return false;
 }
+
+const LONG_INTRO_TAG_RE =
+  /\b(long\s*intro|extended\s*intro|skit|interlude|dialogue|spoken\s*intro|film\s*ver|cinema\s*ver)\b/i;
+
+/**
+ * Checks whether a video/track has an overly long intro or mismatch against studio/LRC timing.
+ */
+export function inspectIntroAndLyricFit(
+  parsedLines,
+  { trackDuration = 0, lrcDuration = 0, introShiftSec = 0, videoLocked = false } = {}
+) {
+  const realDur = Number(trackDuration) || 0;
+  const metaDur = Number(lrcDuration) || 0;
+  const sbIntro = Math.max(0, Number(introShiftSec) || 0);
+
+  let firstVocalSec = 0;
+  if (Array.isArray(parsedLines) && parsedLines.length > 0) {
+    firstVocalSec = (Number(parsedLines[0].time) || 0) + sbIntro;
+  }
+
+  const hasLongIntro =
+    sbIntro >= 25 ||
+    (!videoLocked && firstVocalSec >= 35 && (!realDur || firstVocalSec > realDur * 0.22));
+
+  const hasSevereMismatch =
+    !videoLocked &&
+    realDur >= 45 &&
+    metaDur >= 45 &&
+    Math.abs(realDur - (metaDur + sbIntro)) > 10;
+
+  return {
+    hasLongIntro,
+    hasSevereMismatch,
+    firstVocalSec,
+    isUnfitForLyric: Boolean(hasLongIntro || hasSevereMismatch),
+  };
+}
+
+export function isLikelyLongIntroTitle(track) {
+  const title = String(track?.title || '');
+  return LONG_INTRO_TAG_RE.test(title);
+}

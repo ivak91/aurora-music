@@ -1,4 +1,4 @@
-import { extractPlainLyricsFromLrc, isLikelyMusicVideo, isSpecialVersionTrack, isSquareAudioThumb, normalizeSearchText, parseLrc, validateSyncedLyrics } from '../utils/format';
+import { extractPlainLyricsFromLrc, inspectIntroAndLyricFit, isLikelyLongIntroTitle, isLikelyMusicVideo, isSpecialVersionTrack, isSquareAudioThumb, normalizeSearchText, parseLrc, validateSyncedLyrics } from '../utils/format';
 
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
@@ -654,7 +654,7 @@ class MusicProvider {
       }
     }
 
-    if (!force && !isLikelyMusicVideo(track)) {
+    if (!force && !isLikelyMusicVideo(track) && !isLikelyLongIntroTitle(track)) {
       return null;
     }
 
@@ -685,7 +685,7 @@ class MusicProvider {
 
         for (const cand of candidates) {
           if (!cand?.videoId || cand.videoId === origVid) continue;
-          if (isSpecialVersionTrack(cand) || isLikelyMusicVideo(cand)) continue;
+          if (isSpecialVersionTrack(cand) || isLikelyMusicVideo(cand) || isLikelyLongIntroTitle(cand)) continue;
 
           const cTitleClean = this.cleanLyricsQuery(cand.title, cand.artist).cleanTitle;
           const tOverlap = this.computeTokenOverlap(cleanTitle, cTitleClean);
@@ -1031,9 +1031,18 @@ class MusicProvider {
           introShiftSec,
           outroTrimSec,
         });
-        if (check.valid && totalScore >= 120) {
+        const parsedCheck = parseLrc(item.syncedLyrics);
+        const fitInfo = inspectIntroAndLyricFit(parsedCheck, {
+          trackDuration: targetDuration,
+          lrcDuration: itemDur,
+          introShiftSec,
+          videoLocked: false,
+        });
+        const adjustedScore = totalScore - (fitInfo.hasLongIntro ? 350 : 0);
+
+        if (check.valid && adjustedScore >= 120) {
           syncedScored.push({
-            score: totalScore,
+            score: adjustedScore,
             syncedLyrics: item.syncedLyrics,
             plainLyrics: item.plainLyrics || extractPlainLyricsFromLrc(item.syncedLyrics),
             lrcDuration: itemDur || null,

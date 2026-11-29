@@ -263,10 +263,10 @@ export const usePlayerStore = create((set, get) => ({
     );
   },
 
-  /** Thay thế tức thì bài MV đang phát bằng bản Audio gốc tìm được (và cập nhật luôn trong queue) */
+  /** Thay thế tức thì bài MV đang phát bằng bản Audio gốc tìm được và giữ nguyên luồng Auto DJ Mixxx */
   applyAudioSwapToCurrentTrack: (swappedTrack, { silent = false } = {}) => {
     if (!swappedTrack?.videoId) return;
-    const { currentTrack, queue, originalQueue, currentIndex } = get();
+    const { currentTrack, queue, originalQueue, currentIndex, isCrossfading } = get();
     if (!currentTrack) return;
     const matchesCurrent =
       currentTrack.id === swappedTrack.id ||
@@ -287,12 +287,12 @@ export const usePlayerStore = create((set, get) => ({
       originalQueue: patchList(originalQueue),
       currentIndex,
       resumeSeekTime: 0,
-      isBuffering: true,
+      isBuffering: !isCrossfading,
       playTrigger: s.playTrigger + 1,
     }));
 
     if (!silent) {
-      showToast('Đã tự chuyển sang bản Audio gốc để khớp lời chuẩn', 'success');
+      showToast('Đã tự chuyển sang bản Audio gốc (Mixxx 2 Deck vẫn hoạt động)', 'success');
     }
     persistPlayerSession(get(), 0);
   },

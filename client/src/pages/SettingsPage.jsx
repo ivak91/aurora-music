@@ -79,7 +79,7 @@ export default function SettingsPage() {
   const setSmartAudioPriority = usePlayerStore((s) => s.setSmartAudioPriority);
   const setHideMismatchedLyrics = usePlayerStore((s) => s.setHideMismatchedLyrics);
 
-  const appVersion = window.auroraDesktop?.appVersion || '4.13.0';
+  const appVersion = window.auroraDesktop?.appVersion || '4.14.0';
   const fileInputRef = React.useRef(null);
 
   const handleExportJson = () => {

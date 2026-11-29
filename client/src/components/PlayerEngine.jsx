@@ -208,8 +208,9 @@ export default function PlayerEngine() {
     try {
       incoming.setVolume?.(0);
       incoming.setPlaybackRate?.(store.playbackRate || 1);
+      const incomingLoadedVid = incoming.getVideoData?.()?.video_id;
       // Luôn giữ startSeconds: 0 để bảo toàn 100% khúc dạo đầu và độ khớp Smart Lyrics
-      if (cuedNextVideoIdRef.current === nextTrack.videoId) {
+      if (cuedNextVideoIdRef.current === nextTrack.videoId || incomingLoadedVid === nextTrack.videoId) {
         incoming.playVideo?.();
       } else {
         incoming.loadVideoById?.({
@@ -462,14 +463,25 @@ export default function PlayerEngine() {
         audioRef.current.removeAttribute('src');
       }
       if (isActiveDeckReady() && loadedTrackKeyRef.current !== key) {
-        cancelDJMix(false);
-        cuedNextVideoIdRef.current = null;
+        const isAudioSwapOnly = Boolean(currentTrack.swappedToAudio);
+        if (!isAudioSwapOnly) {
+          cancelDJMix(false);
+          cuedNextVideoIdRef.current = null;
+        } else {
+          if (mixRafRef.current) {
+            cancelAnimationFrame(mixRafRef.current);
+            mixRafRef.current = null;
+          }
+          isMixingRef.current = false;
+          usePlayerStore.getState().setCrossfading(false);
+        }
         loadedTrackKeyRef.current = key;
         const store = usePlayerStore.getState();
         const startSec = store.consumeResumeSeekTime();
         const activeDeck = getActiveDeck();
         try {
           activeDeck.setVolume?.(store.isMuted ? 0 : store.volume);
+          activeDeck.setPlaybackRate?.(store.playbackRate || 1);
           if (store.isPlaying) {
             activeDeck.loadVideoById({
               videoId: currentTrack.videoId,

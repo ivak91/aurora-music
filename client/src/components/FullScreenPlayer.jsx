@@ -28,7 +28,7 @@ import { AUTO_DJ_MODES, usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { musicProvider } from '../providers/musicProvider';
-import { extractPlainLyricsFromLrc, formatTime, getHighResThumbnail, isLetterboxedYtThumb, parseLrc, validateSyncedLyrics } from '../utils/format';
+import { extractPlainLyricsFromLrc, formatTime, getHighResThumbnail, inspectIntroAndLyricFit, isLetterboxedYtThumb, parseLrc, validateSyncedLyrics } from '../utils/format';
 import HdImage from './HdImage';
 
 const SPECTRUM_BARS = [
@@ -263,16 +263,39 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const isVideoLockedLyrics = Boolean(activeCandidate?.videoLocked ?? lyricsData?.videoLocked);
   const mvIntroSkipSec = Number(lyricsData?.mvIntroSkipSec || activeIntroShiftSec || 0);
 
-  // Kiểm chứng cuối cùng khi có thời lượng thực của YouTube -> chặn tuyệt đối lời chạy trong khúc mở đầu MV
+  const introFit = useMemo(
+    () =>
+      inspectIntroAndLyricFit(rawParsedLyrics, {
+        trackDuration: duration || currentTrack?.durationSeconds || 0,
+        lrcDuration: activeCandidate?.lrcDuration || lyricsData?.lrcDuration || 0,
+        introShiftSec: activeIntroShiftSec,
+        videoLocked: isVideoLockedLyrics,
+      }),
+    [
+      rawParsedLyrics,
+      duration,
+      currentTrack?.durationSeconds,
+      activeCandidate?.lrcDuration,
+      lyricsData?.lrcDuration,
+      activeIntroShiftSec,
+      isVideoLockedLyrics,
+    ]
+  );
+
+  // Kiểm chứng cuối cùng khi có thời lượng thực của YouTube -> loại bỏ video dạo đầu quá dài hoặc lệch lời
   const syncCheck = useMemo(() => {
     if (!rawParsedLyrics.length) return { valid: false, reason: 'none' };
-    // Nếu người dùng đã Khớp 1 chạm cho bài MV này -> luôn chạy 60 FPS theo mốc đã lưu
     if (Math.abs(savedTrackOffset) >= 0.05) {
       return { valid: true, reason: 'user_synced' };
     }
-    // Nếu nguồn chỉ có rawSyncedLyrics (do MV dài hơn bản gốc chưa có SponsorBlock) -> chờ Khớp 1 chạm, không tự trôi
     if (!activeCandidate?.syncedLyrics && !lyricsData?.syncedLyrics && lyricsData?.rawSyncedLyrics) {
       return { valid: false, reason: 'mv_intro_mismatch' };
+    }
+    if (introFit.hasLongIntro || introFit.hasSevereMismatch) {
+      return {
+        valid: false,
+        reason: introFit.hasLongIntro ? 'long_intro_unfit' : 'lyric_mismatch',
+      };
     }
     return validateSyncedLyrics(rawParsedLyrics, {
       trackDuration: duration || currentTrack?.durationSeconds || 0,
@@ -288,6 +311,8 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     activeCandidate?.syncedLyrics,
     lyricsData?.syncedLyrics,
     lyricsData?.rawSyncedLyrics,
+    introFit.hasLongIntro,
+    introFit.hasSevereMismatch,
     duration,
     currentTrack?.durationSeconds,
     activeCandidate?.lrcDuration,
@@ -308,7 +333,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     if (!smartAudioPriority || !currentTrack?.videoId || currentTrack.swappedToAudio) return;
     if (syncCheck.valid || lyricsLoading) return;
     const reason = syncCheck.reason || lyricsData?.syncDisabledReason;
-    if (reason !== 'mv_intro_mismatch' && reason !== 'duration_mismatch') return;
+    if (reason !== 'mv_intro_mismatch' && reason !== 'duration_mismatch' && reason !== 'long_intro_unfit' && reason !== 'lyric_mismatch') return;
 
     const origVid = currentTrack.videoId;
     if (reactiveSwapAttemptedRef.current.has(origVid)) return;
