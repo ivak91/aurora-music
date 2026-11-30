@@ -1,21 +1,24 @@
 <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="bg" x1="4" y1="2" x2="60" y2="62" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#8B5CF6"/>
-      <stop offset="52%" stop-color="#4F46E5"/>
-      <stop offset="100%" stop-color="#0EA5E9"/>
+      <stop offset="0%" stop-color="#A855F7"/>
+      <stop offset="48%" stop-color="#7C3AED"/>
+      <stop offset="100%" stop-color="#3B0764"/>
     </linearGradient>
-    <linearGradient id="wave" x1="12" y1="46" x2="52" y2="16" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#67E8F9"/>
-      <stop offset="50%" stop-color="#F5F3FF"/>
-      <stop offset="100%" stop-color="#F0ABFC"/>
+    <linearGradient id="letter" x1="16" y1="14" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#F3E8FF"/>
+      <stop offset="100%" stop-color="#D8B4FE"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="18" y1="38" x2="46" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E879F9"/>
+      <stop offset="50%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#C084FC"/>
     </linearGradient>
   </defs>
   <rect width="64" height="64" rx="18" fill="url(#bg)"/>
-  <path d="M11 43C18 33 25 46 33 34C41 22 47 28 54 19" stroke="url(#wave)" stroke-width="4.2" stroke-linecap="round"/>
-  <rect x="19" y="29" width="3.8" height="14" rx="1.9" fill="#FFFFFF" opacity="0.9"/>
-  <rect x="26" y="21" width="3.8" height="24" rx="1.9" fill="#FFFFFF"/>
-  <rect x="33" y="16" width="3.8" height="31" rx="1.9" fill="#E0F2FE"/>
-  <rect x="40" y="23" width="3.8" height="20" rx="1.9" fill="#FFFFFF" opacity="0.95"/>
-  <rect x="47" y="28" width="3.8" height="13" rx="1.9" fill="#BAE6FD" opacity="0.88"/>
+  <circle cx="32" cy="33" r="22" stroke="#E9D5FF" stroke-opacity="0.18" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <path d="M32 13L16.5 49.5H23.6L32 28.8L40.4 49.5H47.5L32 13Z" fill="url(#letter)"/>
+  <path d="M21.5 39.5C25.5 36.2 28.5 42.8 32 39.5C35.5 36.2 38.5 42.8 42.5 39.5" stroke="url(#bar)" stroke-width="3.6" stroke-linecap="round"/>
+  <circle cx="32" cy="19.5" r="2.1" fill="#F0ABFC"/>
 </svg>
