@@ -52,6 +52,8 @@ export function DJMixSettings({
   curve = 'equal_power',
   outroTrim = 2,
   isCrossfading = false,
+  crossfadeProgress = 0,
+  crossfadeStage = null,
   canFadeNow = false,
   onModeChange,
   onToggle,
@@ -72,8 +74,10 @@ export function DJMixSettings({
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-semibold text-white">Auto DJ kiểu Mixxx (2 Deck)</span>
               {isCrossfading && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 animate-pulse">
-                  Đang hòa âm...
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 tabular-nums">
+                  {crossfadeStage === 'preparing'
+                    ? 'Đang nạp Deck...'
+                    : `Đang hòa âm ${crossfadeProgress}%`}
                 </span>
               )}
               {mode === 'custom' && enabled && (
@@ -119,6 +123,25 @@ export function DJMixSettings({
           </button>
         </div>
       </div>
+
+      {/* Live Deck A -> Deck B Mixxx Crossfader Meter */}
+      {isCrossfading && (
+        <div className="p-3 rounded-2xl bg-violet-500/10 border border-violet-400/25 space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums">
+            <span className="text-[#C4B5FD]">Deck cũ ({Math.max(0, 100 - crossfadeProgress)}%)</span>
+            <span className="text-emerald-300">
+              {crossfadeStage === 'preparing' ? 'Đang mở luồng Deck mới...' : `Hòa âm ${crossfadeProgress}%`}
+            </span>
+            <span className="text-[#93C5FD]">Deck mới ({crossfadeProgress}%)</span>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-violet-400 via-fuchsia-400 to-sky-400 transition-[width] duration-100"
+              style={{ width: `${crossfadeProgress}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* 4 Preset Modes (Mixxx Auto DJ Styles) */}
       <div className="space-y-2">

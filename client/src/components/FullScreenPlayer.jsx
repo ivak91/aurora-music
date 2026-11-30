@@ -149,6 +149,8 @@ function FullScreenPlayerInner({ onOpenArtist }) {
   const djMixEnabled = usePlayerStore((s) => s.djMixEnabled);
   const djMixDuration = usePlayerStore((s) => s.djMixDuration);
   const isCrossfading = usePlayerStore((s) => s.isCrossfading);
+  const crossfadeProgress = usePlayerStore((s) => s.crossfadeProgress);
+  const crossfadeStage = usePlayerStore((s) => s.crossfadeStage);
   const slideDirection = usePlayerStore((s) => s.slideDirection);
   const playbackRate = usePlayerStore((s) => s.playbackRate);
   const playerError = usePlayerStore((s) => s.playerError);
@@ -1149,7 +1151,7 @@ function FullScreenPlayerInner({ onOpenArtist }) {
                   title="Chuyển DJ ngay sang bài kế tiếp (Mixxx Fade Now)"
                 >
                   <FastForward className="w-3 h-3 text-[#C4B5FD]" />
-                  <span>{isCrossfading ? 'Đang mix...' : 'Fade ngay'}</span>
+                  <span>{isCrossfading ? (crossfadeStage === 'preparing' ? 'Chuẩn bị mix...' : `Đang mix ${crossfadeProgress}%`) : 'Fade ngay'}</span>
                 </button>
               )}
               <button

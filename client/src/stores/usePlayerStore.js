@@ -223,8 +223,15 @@ export const usePlayerStore = create((set, get) => ({
   djOutroTrim: initialDjOutroTrim,
   lastActiveDjMode: initialDjMode !== 'off' ? initialDjMode : 'smooth',
   isCrossfading: false,
+  crossfadeProgress: 0,
+  crossfadeStage: null, // null | 'preparing' | 'mixing'
 
-  setCrossfading: (isCrossfading) => set({ isCrossfading: Boolean(isCrossfading) }),
+  setCrossfading: (isCrossfading, progress = 0, stage = null) =>
+    set({
+      isCrossfading: Boolean(isCrossfading),
+      crossfadeProgress: isCrossfading ? Math.max(0, Math.min(100, Math.round(progress))) : 0,
+      crossfadeStage: isCrossfading ? stage || 'mixing' : null,
+    }),
 
   setDjMixMode: (modeId) => {
     const preset = AUTO_DJ_MODES[modeId];
@@ -350,7 +357,7 @@ export const usePlayerStore = create((set, get) => ({
     if (registeredFadeNowHandler) {
       const started = registeredFadeNowHandler(nextInfo);
       if (started) {
-        showToast(`Đang hòa âm sang "${nextInfo.track.title}"...`, 'info');
+        showToast(`Đang hòa âm Mixxx sang "${nextInfo.track.title}"...`, 'info');
         return;
       }
     }
@@ -409,7 +416,7 @@ export const usePlayerStore = create((set, get) => ({
       currentIndex: finalIndex,
       isPlaying: true,
       isBuffering: true,
-      isCrossfading: false,
+      isCrossfading: false, crossfadeProgress: 0, crossfadeStage: null,
       playerError: null,
       resumeSeekTime: 0,
       slideDirection: 'next',
@@ -443,7 +450,7 @@ export const usePlayerStore = create((set, get) => ({
       shuffle: Boolean(shuffleStart),
       isPlaying: true,
       isBuffering: true,
-      isCrossfading: false,
+      isCrossfading: false, crossfadeProgress: 0, crossfadeStage: null,
       playerError: null,
       resumeSeekTime: 0,
       slideDirection: 'next',
@@ -484,7 +491,7 @@ export const usePlayerStore = create((set, get) => ({
         currentTrack: null,
         currentIndex: -1,
         isPlaying: false,
-        isCrossfading: false,
+        isCrossfading: false, crossfadeProgress: 0, crossfadeStage: null,
       });
       return;
     }
@@ -501,7 +508,7 @@ export const usePlayerStore = create((set, get) => ({
         originalQueue: nextOriginal.length ? nextOriginal : nextQueue,
         currentIndex: nextIndex,
         currentTrack: nextTrack,
-        isCrossfading: false,
+        isCrossfading: false, crossfadeProgress: 0, crossfadeStage: null,
         playTrigger: s.playTrigger + 1,
       }));
       return;
@@ -741,7 +748,7 @@ export const usePlayerStore = create((set, get) => ({
     }
 
     if (isAuto && sleepTimerMode === 'track') {
-      set({ isPlaying: false, isCrossfading: false, sleepTimerMode: null, sleepTimerEnd: null, sleepTimerPreset: null, sleepTimerLabel: '' });
+      set({ isPlaying: false, isCrossfading: false, crossfadeProgress: 0, crossfadeStage: null, sleepTimerMode: null, sleepTimerEnd: null, sleepTimerPreset: null, sleepTimerLabel: '' });
       showToast('Đã dừng nhạc sau khi hết bài theo hẹn giờ');
       return;
     }
@@ -776,7 +783,7 @@ export const usePlayerStore = create((set, get) => ({
       currentIndex: nextIdx,
       isPlaying: true,
       isBuffering: true,
-      isCrossfading: false,
+      isCrossfading: false, crossfadeProgress: 0, crossfadeStage: null,
       playerError: null,
       resumeSeekTime: 0,
       slideDirection: 'next',
@@ -808,7 +815,7 @@ export const usePlayerStore = create((set, get) => ({
       currentIndex: prevIdx,
       isPlaying: true,
       isBuffering: true,
-      isCrossfading: false,
+      isCrossfading: false, crossfadeProgress: 0, crossfadeStage: null,
       playerError: null,
       resumeSeekTime: 0,
       slideDirection: 'prev',
@@ -825,7 +832,7 @@ export const usePlayerStore = create((set, get) => ({
 
   reportPlaybackError: (message, shouldAutoSkip = true) => {
     const nextErrors = (get().consecutiveErrors || 0) + 1;
-    set({ playerError: message, isBuffering: false, isCrossfading: false, consecutiveErrors: nextErrors });
+    set({ playerError: message, isBuffering: false, isCrossfading: false, crossfadeProgress: 0, crossfadeStage: null, consecutiveErrors: nextErrors });
     if (shouldAutoSkip && get().queue.length > 1 && nextErrors <= 5) {
       setTimeout(() => {
         usePlayerStore.getState().nextTrack(true);
