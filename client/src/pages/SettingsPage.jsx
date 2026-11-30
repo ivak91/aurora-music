@@ -18,7 +18,6 @@ import { musicProvider } from '../providers/musicProvider';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { showToast } from '../stores/useToastStore';
-import DJMixSettings from '../components/DJMixSettings';
 
 const PERF_OPTIONS = [
   {
@@ -59,28 +58,8 @@ export default function SettingsPage() {
 
   const isWindowsDesktop = Boolean(window.auroraDesktop);
   const setAfkMode = usePlayerStore((s) => s.setAfkMode);
-  const djMixMode = usePlayerStore((s) => s.djMixMode);
-  const djMixEnabled = usePlayerStore((s) => s.djMixEnabled);
-  const djMixDuration = usePlayerStore((s) => s.djMixDuration);
-  const djMixCurve = usePlayerStore((s) => s.djMixCurve);
-  const djOutroTrim = usePlayerStore((s) => s.djOutroTrim);
-  const isCrossfading = usePlayerStore((s) => s.isCrossfading);
-  const crossfadeProgress = usePlayerStore((s) => s.crossfadeProgress);
-  const crossfadeStage = usePlayerStore((s) => s.crossfadeStage);
-  const mixxxXfadePos = usePlayerStore((s) => s.mixxxXfadePos);
-  const mixxxDeckAVol = usePlayerStore((s) => s.mixxxDeckAVol);
-  const mixxxDeckBVol = usePlayerStore((s) => s.mixxxDeckBVol);
-  const mixxxActiveDeck = usePlayerStore((s) => s.mixxxActiveDeck);
-  const queueLength = usePlayerStore((s) => s.queue.length);
-  const isPlaying = usePlayerStore((s) => s.isPlaying);
-  const setDjMixMode = usePlayerStore((s) => s.setDjMixMode);
-  const setDjMixEnabled = usePlayerStore((s) => s.setDjMixEnabled);
-  const setDjMixDuration = usePlayerStore((s) => s.setDjMixDuration);
-  const setDjMixCurve = usePlayerStore((s) => s.setDjMixCurve);
-  const setDjOutroTrim = usePlayerStore((s) => s.setDjOutroTrim);
-  const fadeToNextTrack = usePlayerStore((s) => s.fadeToNextTrack);
 
-  const appVersion = window.auroraDesktop?.appVersion || '4.11.8';
+  const appVersion = window.auroraDesktop?.appVersion || '4.11.9';
   const fileInputRef = React.useRef(null);
 
   const handleExportJson = () => {
@@ -159,32 +138,9 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Cài đặt hệ thống</h1>
         <p className="text-sm text-[#8E93A8] mt-1">
-          Cấu hình DJ Mix 2 Deck, Backend 24/7, chế độ mượt giảm tải GPU và bộ nhớ đệm trình duyệt.
+          Cấu hình Backend 24/7, chế độ Treo máy, chế độ mượt giảm tải GPU và bộ nhớ đệm trình duyệt.
         </p>
       </div>
-
-      {/* Mixxx-Style Auto DJ (2-Deck) Settings */}
-      <DJMixSettings
-        mode={djMixMode}
-        enabled={djMixEnabled}
-        durationSec={djMixDuration}
-        curve={djMixCurve}
-        outroTrim={djOutroTrim}
-        isCrossfading={isCrossfading}
-        crossfadeProgress={crossfadeProgress}
-        crossfadeStage={crossfadeStage}
-        mixxxXfadePos={mixxxXfadePos}
-        mixxxDeckAVol={mixxxDeckAVol}
-        mixxxDeckBVol={mixxxDeckBVol}
-        mixxxActiveDeck={mixxxActiveDeck}
-        canFadeNow={isPlaying && queueLength > 1}
-        onModeChange={setDjMixMode}
-        onToggle={setDjMixEnabled}
-        onDurationChange={setDjMixDuration}
-        onCurveChange={setDjMixCurve}
-        onOutroTrimChange={setDjOutroTrim}
-        onFadeNow={fadeToNextTrack}
-      />
 
       {/* Dedicated AFK Minimalist Listening Mode Card */}
       <div className="p-6 rounded-3xl liquid-glass border-emerald-400/20 space-y-3">

@@ -25,7 +25,7 @@ import {
   Layers,
   Timer,
 } from 'lucide-react';
-import { AUTO_DJ_MODES, usePlayerStore } from '../stores/usePlayerStore';
+import { usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { musicProvider } from '../providers/musicProvider';
@@ -145,12 +145,6 @@ function FullScreenPlayerInner({ onOpenArtist }) {
   const isBuffering = usePlayerStore((s) => s.isBuffering);
   const shuffle = usePlayerStore((s) => s.shuffle);
   const repeat = usePlayerStore((s) => s.repeat);
-  const djMixMode = usePlayerStore((s) => s.djMixMode);
-  const djMixEnabled = usePlayerStore((s) => s.djMixEnabled);
-  const djMixDuration = usePlayerStore((s) => s.djMixDuration);
-  const isCrossfading = usePlayerStore((s) => s.isCrossfading);
-  const crossfadeProgress = usePlayerStore((s) => s.crossfadeProgress);
-  const crossfadeStage = usePlayerStore((s) => s.crossfadeStage);
   const slideDirection = usePlayerStore((s) => s.slideDirection);
   const playbackRate = usePlayerStore((s) => s.playbackRate);
   const playerError = usePlayerStore((s) => s.playerError);
@@ -159,8 +153,6 @@ function FullScreenPlayerInner({ onOpenArtist }) {
   const prevTrack = usePlayerStore((s) => s.prevTrack);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const cycleRepeat = usePlayerStore((s) => s.cycleRepeat);
-  const cycleDjMixMode = usePlayerStore((s) => s.cycleDjMixMode);
-  const fadeToNextTrack = usePlayerStore((s) => s.fadeToNextTrack);
   const reloadCurrentTrack = usePlayerStore((s) => s.reloadCurrentTrack);
   const cyclePlaybackRate = usePlayerStore((s) => s.cyclePlaybackRate);
   const seekTo = usePlayerStore((s) => s.seekTo);
@@ -1139,36 +1131,6 @@ function FullScreenPlayerInner({ onOpenArtist }) {
                 <Timer className="w-3.5 h-3.5" />
                 <span className="font-medium">
                   {sleepTimerMode ? sleepTimerLabel || 'Hẹn giờ' : 'Hẹn giờ'}
-                </span>
-              </button>
-            </div>
-            <div className="flex items-center gap-1.5">
-              {queue.length > 1 && isPlaying && (
-                <button
-                  onClick={fadeToNextTrack}
-                  disabled={isCrossfading}
-                  className="px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition-colors bg-white/[0.08] hover:bg-violet-500/25 text-[#E4E6EE] hover:text-white border border-white/10 disabled:opacity-50"
-                  title="Chuyển DJ ngay sang bài kế tiếp (Mixxx Fade Now)"
-                >
-                  <FastForward className="w-3 h-3 text-[#C4B5FD]" />
-                  <span>{isCrossfading ? (crossfadeStage === 'preparing' ? 'Chuẩn bị mix...' : `Đang mix ${crossfadeProgress}%`) : 'Fade ngay'}</span>
-                </button>
-              )}
-              <button
-                onClick={cycleDjMixMode}
-                className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition-colors ${
-                  djMixEnabled
-                    ? 'bg-violet-500/25 text-[#C4B5FD] border border-violet-400/35'
-                    : 'text-[#9CA1B4] hover:text-white hover:bg-white/[0.08]'
-                }`}
-                title="Đổi nhanh chế độ Auto DJ kiểu Mixxx (Chuẩn / Lounge / Club / Tắt)"
-              >
-                <Disc3 className={`w-3.5 h-3.5 ${isCrossfading ? 'animate-spin' : ''}`} />
-                <span>
-                  <span className="hidden sm:inline">Auto </span>DJ:{' '}
-                  {djMixEnabled
-                    ? `${AUTO_DJ_MODES[djMixMode]?.shortLabel || 'Tùy chỉnh'} ${djMixDuration}s`
-                    : 'Tắt'}
                 </span>
               </button>
             </div>
