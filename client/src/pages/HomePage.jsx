@@ -5,6 +5,7 @@ import { usePlayerStore } from '../stores/usePlayerStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { getGreeting } from '../utils/format';
 import MediaCard from '../components/MediaCard';
+import HorizontalCarousel from '../components/HorizontalCarousel';
 import TrackRow from '../components/TrackRow';
 
 function SectionRow({ title, icon: Icon, children }) {
@@ -18,7 +19,7 @@ function SectionRow({ title, icon: Icon, children }) {
         )}
         <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">{title}</h2>
       </div>
-      <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-2">{children}</div>
+      <HorizontalCarousel>{children}</HorizontalCarousel>
     </section>
   );
 }

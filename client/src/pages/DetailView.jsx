@@ -6,6 +6,7 @@ import { useLibraryStore } from '../stores/useLibraryStore';
 import { getHighResThumbnail } from '../utils/format';
 import TrackRow from '../components/TrackRow';
 import MediaCard from '../components/MediaCard';
+import HorizontalCarousel from '../components/HorizontalCarousel';
 import HdImage from '../components/HdImage';
 import PlaylistToolbar from '../components/PlaylistToolbar';
 
@@ -277,33 +278,33 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
           {viewData.albums?.length > 0 && (
             <section className="space-y-3">
               <h2 className="text-lg font-bold text-white">Album</h2>
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-2">
+              <HorizontalCarousel>
                 {viewData.albums.map((al) => (
                   <MediaCard key={al.id} item={al} onClick={() => onOpenDetail('album', al.id, al)} />
                 ))}
-              </div>
+              </HorizontalCarousel>
             </section>
           )}
 
           {viewData.singles?.length > 0 && (
             <section className="space-y-3">
               <h2 className="text-lg font-bold text-white">Đĩa đơn & EP</h2>
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-2">
+              <HorizontalCarousel>
                 {viewData.singles.map((sg) => (
                   <MediaCard key={sg.id} item={sg} onClick={() => onOpenDetail('album', sg.id, sg)} />
                 ))}
-              </div>
+              </HorizontalCarousel>
             </section>
           )}
 
           {viewData.relatedArtists?.length > 0 && (
             <section className="space-y-3">
               <h2 className="text-lg font-bold text-white">Nghệ sĩ tương tự</h2>
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-2">
+              <HorizontalCarousel>
                 {viewData.relatedArtists.map((ar) => (
                   <MediaCard key={ar.id} item={ar} isArtist onClick={() => onOpenDetail('artist', ar.id, ar)} />
                 ))}
-              </div>
+              </HorizontalCarousel>
             </section>
           )}
         </>

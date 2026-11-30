@@ -3,6 +3,7 @@ import { Users, Search as SearchIcon, X, Globe2, Sparkles, Heart, RefreshCw } fr
 import { musicProvider } from '../providers/musicProvider';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import MediaCard from '../components/MediaCard';
+import HorizontalCarousel from '../components/HorizontalCarousel';
 
 const CATEGORIES = [
   { id: 'all', label: 'Toàn cầu' },
@@ -229,7 +230,7 @@ export default function ArtistsPage({ onOpenDetail }) {
                 </div>
                 <h2 className="text-lg font-bold text-white">Nghệ sĩ bạn đang theo dõi</h2>
               </div>
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-2">
+              <HorizontalCarousel>
                 {followedArtists.map((artist) => (
                   <MediaCard
                     key={artist.id}
@@ -238,7 +239,7 @@ export default function ArtistsPage({ onOpenDetail }) {
                     onClick={() => onOpenDetail('artist', artist.id, artist)}
                   />
                 ))}
-              </div>
+              </HorizontalCarousel>
             </section>
           )}
 
