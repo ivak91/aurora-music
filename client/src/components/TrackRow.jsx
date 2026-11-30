@@ -5,7 +5,7 @@ import { useLibraryStore } from '../stores/useLibraryStore';
 import { formatTime } from '../utils/format';
 import HdImage from './HdImage';
 
-export default function TrackRow({ track, index, list, onAddToPlaylist, openFullScreenOnPlay = false }) {
+function TrackRow({ track, index, list, onAddToPlaylist, openFullScreenOnPlay = false }) {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const playTrack = usePlayerStore((s) => s.playTrack);
@@ -95,3 +95,5 @@ export default function TrackRow({ track, index, list, onAddToPlaylist, openFull
     </div>
   );
 }
+
+export default React.memo(TrackRow);

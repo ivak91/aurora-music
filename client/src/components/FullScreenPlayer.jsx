@@ -100,7 +100,37 @@ function saveLyricSyncPref(trackKey, patch) {
   } catch {}
 }
 
+const FullScreenProgressBar = React.memo(function FullScreenProgressBar({ seekTo }) {
+  const duration = useProgressStore((s) => s.duration);
+  const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
+  return (
+    <div className="flex items-center gap-3 text-xs text-[#B2B7CA] tabular-nums">
+      <span className="w-10 text-right">{formatTime(currentTime)}</span>
+      <input
+        type="range"
+        min={0}
+        max={duration || 100}
+        value={currentTime}
+        onChange={(e) => seekTo(Number(e.target.value))}
+        className="flex-1 liquid-range"
+        style={{
+          background: `linear-gradient(to right, #A78BFA 0%, #60A5FA ${pct}%, rgba(255,255,255,0.16) ${pct}%)`,
+        }}
+      />
+      <span className="w-10">{formatTime(duration)}</span>
+    </div>
+  );
+});
+
 export default function FullScreenPlayer({ onOpenArtist }) {
+  const isFullScreen = usePlayerStore((s) => s.isFullScreen);
+  const hasTrack = usePlayerStore((s) => Boolean(s.currentTrack));
+  if (!isFullScreen || !hasTrack) return null;
+  return <FullScreenPlayerInner onOpenArtist={onOpenArtist} />;
+}
+
+function FullScreenPlayerInner({ onOpenArtist }) {
   const isFullScreen = usePlayerStore((s) => s.isFullScreen);
   const fullScreenTab = usePlayerStore((s) => s.fullScreenTab);
   const setFullScreen = usePlayerStore((s) => s.setFullScreen);
@@ -410,9 +440,11 @@ export default function FullScreenPlayer({ onOpenArtist }) {
     }
   }, [activeLineIndex, fullScreenTab]);
 
+  const inMvIntroSegment = useProgressStore(
+    (s) => mvIntroSkipSec >= 6 && s.currentTime < mvIntroSkipSec - 1
+  );
   if (!isFullScreen || !currentTrack) return null;
 
-  const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const activeBackdropInfo = BACKDROP_MODES.find((m) => m.id === backdropMode) || BACKDROP_MODES[0];
   const BackdropIcon = activeBackdropInfo.icon;
   const upNextTracks = queue.slice(currentIndex + 1, currentIndex + 4);
@@ -420,7 +452,6 @@ export default function FullScreenPlayer({ onOpenArtist }) {
   const firstVocalTimeSec = parsedLyrics.length
     ? Math.max(0, (parsedLyrics[0].time - savedTrackOffset - autoLeadSec) / (tempoScale || 1) + effectiveIntroShift)
     : 0;
-  const inMvIntroSegment = mvIntroSkipSec >= 6 && currentTime < mvIntroSkipSec - 1;
   const currentLyricLine =
     activeLineIndex >= 0
       ? parsedLyrics[activeLineIndex]?.text
@@ -1074,21 +1105,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
       {/* Controls Footer */}
       <div className="relative z-10 px-5 sm:px-6 pb-6 sm:pb-7 pt-2 max-w-2xl w-full mx-auto">
         <div className="p-4 sm:p-5 rounded-3xl liquid-bar">
-          <div className="flex items-center gap-3 text-xs text-[#B2B7CA] tabular-nums">
-            <span className="w-10 text-right">{formatTime(currentTime)}</span>
-            <input
-              type="range"
-              min={0}
-              max={duration || 100}
-              value={currentTime}
-              onChange={(e) => seekTo(Number(e.target.value))}
-              className="flex-1 liquid-range"
-              style={{
-                background: `linear-gradient(to right, #A78BFA 0%, #60A5FA ${pct}%, rgba(255,255,255,0.16) ${pct}%)`,
-              }}
-            />
-            <span className="w-10">{formatTime(duration)}</span>
-          </div>
+          <FullScreenProgressBar seekTo={seekTo} />
 
           <div className="mt-3 flex items-center justify-between px-1 text-[11px]">
             <button

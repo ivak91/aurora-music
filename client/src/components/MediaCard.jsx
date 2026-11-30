@@ -2,7 +2,7 @@ import React from 'react';
 import { Play } from 'lucide-react';
 import HdImage from './HdImage';
 
-export default function MediaCard({ item, onClick, isArtist = false, fullWidth = false }) {
+function MediaCard({ item, onClick, isArtist = false, fullWidth = false }) {
   return (
     <button
       onClick={onClick}
@@ -40,3 +40,5 @@ export default function MediaCard({ item, onClick, isArtist = false, fullWidth =
     </button>
   );
 }
+
+export default React.memo(MediaCard);

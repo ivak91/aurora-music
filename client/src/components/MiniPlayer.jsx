@@ -20,6 +20,43 @@ import { useLibraryStore } from '../stores/useLibraryStore';
 import { formatTime } from '../utils/format';
 import HdImage from './HdImage';
 
+const MobileMiniProgress = React.memo(function MobileMiniProgress() {
+  const currentTime = useProgressStore((s) => s.currentTime);
+  const duration = useProgressStore((s) => s.duration);
+  return (
+    <div className="mt-2 h-1 w-full bg-white/10 rounded-full overflow-hidden">
+      <div
+        className="h-full bg-gradient-to-r from-[#8B5CF6] via-[#6366F1] to-[#60A5FA] transition-[width] duration-300"
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+});
+
+const DesktopMiniProgress = React.memo(function DesktopMiniProgress({ seekTo }) {
+  const currentTime = useProgressStore((s) => s.currentTime);
+  const duration = useProgressStore((s) => s.duration);
+  const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
+  return (
+    <div className="w-full flex items-center gap-2.5 text-[11px] text-[#8E93A8] tabular-nums">
+      <span className="w-9 text-right">{formatTime(currentTime)}</span>
+      <input
+        type="range"
+        min={0}
+        max={duration || 100}
+        value={currentTime}
+        onChange={(e) => seekTo(Number(e.target.value))}
+        className="flex-1 liquid-range"
+        style={{
+          background: `linear-gradient(to right, #A78BFA 0%, #60A5FA ${pct}%, rgba(255,255,255,0.12) ${pct}%)`,
+        }}
+      />
+      <span className="w-9">{formatTime(duration)}</span>
+    </div>
+  );
+});
+
 export default function MiniPlayer() {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
@@ -40,9 +77,6 @@ export default function MiniPlayer() {
   const setAfkMode = usePlayerStore((s) => s.setAfkMode);
   const seekTo = usePlayerStore((s) => s.seekTo);
 
-  const currentTime = useProgressStore((s) => s.currentTime);
-  const duration = useProgressStore((s) => s.duration);
-
   const isFav = useLibraryStore((s) => currentTrack && s.favorites.some((f) => f.id === currentTrack.id));
   const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
 
@@ -55,7 +89,7 @@ export default function MiniPlayer() {
       {/* Mobile Floating Liquid Glass Mini Player */}
       <div
         onClick={() => setFullScreen(true, 'cover')}
-        className="lg:hidden fixed bottom-[82px] left-3 right-3 z-40 liquid-bar rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition-transform select-none"
+        className="lg:hidden fixed bottom-[78px] left-3 right-3 z-40 liquid-bar rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition-transform"
       >
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl overflow-hidden flex-shrink-0 border border-white/10 bg-black/40">
@@ -68,12 +102,12 @@ export default function MiniPlayer() {
           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
             <button
               onClick={() => setAfkMode(true)}
-              className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-emerald-300/90 hover:text-emerald-200 active:bg-white/10"
+              className="p-2 text-emerald-300/90 hover:text-emerald-200"
               title="Chế độ Treo máy (siêu nhẹ)"
             >
               <Leaf className="w-4 h-4" />
             </button>
-            <button onClick={() => toggleFavorite(currentTrack)} className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-[#9498AC] hover:text-white active:bg-white/10">
+            <button onClick={() => toggleFavorite(currentTrack)} className="p-2 text-[#9498AC] hover:text-white">
               <Heart className={`w-5 h-5 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : ''}`} />
             </button>
             <button
@@ -84,12 +118,7 @@ export default function MiniPlayer() {
             </button>
           </div>
         </div>
-        <div className="mt-2 h-1 w-full bg-white/10 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-gradient-to-r from-[#8B5CF6] via-[#6366F1] to-[#60A5FA] transition-[width] duration-300"
-            style={{ width: `${pct}%` }}
-          />
-        </div>
+        <MobileMiniProgress />
       </div>
 
       {/* Desktop Floating Liquid Glass Bottom Player */}
@@ -159,21 +188,7 @@ export default function MiniPlayer() {
               {repeat === 'one' && <span className="text-[9px] font-bold absolute -top-0.5 -right-0.5">1</span>}
             </button>
           </div>
-          <div className="w-full flex items-center gap-2.5 text-[11px] text-[#8E93A8] tabular-nums">
-            <span className="w-9 text-right">{formatTime(currentTime)}</span>
-            <input
-              type="range"
-              min={0}
-              max={duration || 100}
-              value={currentTime}
-              onChange={(e) => seekTo(Number(e.target.value))}
-              className="flex-1 liquid-range"
-              style={{
-                background: `linear-gradient(to right, #A78BFA 0%, #60A5FA ${pct}%, rgba(255,255,255,0.12) ${pct}%)`,
-              }}
-            />
-            <span className="w-9">{formatTime(duration)}</span>
-          </div>
+          <DesktopMiniProgress seekTo={seekTo} />
         </div>
 
         <div className="flex items-center gap-1.5 w-72 justify-end">

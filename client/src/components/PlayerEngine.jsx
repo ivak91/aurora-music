@@ -68,6 +68,7 @@ export default function PlayerEngine() {
   const playbackRate = usePlayerStore((s) => s.playbackRate);
   const playTrigger = usePlayerStore((s) => s.playTrigger);
   const afkMode = usePlayerStore((s) => s.afkMode);
+  const isFullScreen = usePlayerStore((s) => s.isFullScreen);
   const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
   const sleepTimerEnd = usePlayerStore((s) => s.sleepTimerEnd);
 
@@ -589,7 +590,7 @@ export default function PlayerEngine() {
 
   // Adaptive low-CPU progress polling + DJ Mix Pre-Cue & Trigger + Anti-Freeze Watchdog
   useEffect(() => {
-    const intervalMs = afkMode ? 800 : 200;
+    const intervalMs = afkMode ? 800 : isFullScreen ? 200 : 350;
     let tickCounter = 0;
 
     const syncProgressOnce = () => {
@@ -728,7 +729,7 @@ export default function PlayerEngine() {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [afkMode]);
+  }, [afkMode, isFullScreen]);
 
   // Sleep Timer watcher
   useEffect(() => {

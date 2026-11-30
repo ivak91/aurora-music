@@ -52,6 +52,23 @@ export default function App() {
     return () => clearInterval(wakeTimer);
   }, [hydrate]);
 
+  // Tự động gắn logo Option 07 lên tab trình duyệt (thay biểu tượng quả địa cầu mặc định)
+  useEffect(() => {
+    const upsertLink = (rel, href, type) => {
+      let el = document.querySelector(`link[rel="${rel}"]`);
+      if (!el) {
+        el = document.createElement('link');
+        el.rel = rel;
+        document.head.appendChild(el);
+      }
+      if (type) el.type = type;
+      el.href = href;
+    };
+    upsertLink('icon', '/favicon-64.png', 'image/png');
+    upsertLink('shortcut icon', '/favicon.ico', 'image/x-icon');
+    upsertLink('apple-touch-icon', '/favicon-192.png');
+  }, []);
+
   // Apply GPU performance mode immediately to <html data-perf="...">
   useEffect(() => {
     document.documentElement.dataset.perf = perfMode;
@@ -189,11 +206,12 @@ export default function App() {
             )}
             {ambientThumb && (
               <div
-                className="absolute inset-0 opacity-[0.07] blur-[64px] saturate-[1.5] scale-105 transition-opacity duration-700"
+                className="absolute inset-0 opacity-[0.075] blur-[34px] saturate-[1.35] scale-105 transform-gpu transition-opacity duration-500"
                 style={{
                   backgroundImage: `url(${ambientThumb})`,
                   backgroundSize: 'cover',
                   backgroundPosition: 'center',
+                  contain: 'strict',
                 }}
               />
             )}
@@ -201,8 +219,8 @@ export default function App() {
 
           {/* Desktop Floating Liquid Glass Sidebar */}
           <aside className="hidden lg:flex flex-col w-60 fixed top-3 bottom-3 left-3 rounded-3xl liquid-bar p-4 z-30">
-            <div className="px-2 pt-1 pb-6">
-              <AuroraLogo size={40} showText />
+            <div className="px-2 pt-2 pb-5 flex justify-center border-b border-white/[0.06] mb-3">
+              <AuroraLogo size={54} showText centered />
             </div>
 
             <nav className="space-y-1.5 flex-1">
@@ -240,7 +258,7 @@ export default function App() {
 
             <div className="pt-3 border-t border-white/[0.06] px-2">
               <div className="text-[11px] text-[#6E7285] flex items-center justify-between">
-                <span>Aurora v4.11.3</span>
+                <span>Aurora v4.11.4</span>
                 <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   24/7
@@ -251,17 +269,20 @@ export default function App() {
 
           {/* Main Content */}
           <main className="relative z-10 flex-1 lg:pl-[268px] pb-44 lg:pb-32 px-4 sm:px-8 pt-4 sm:pt-6 max-w-7xl mx-auto w-full">
-            {/* Mobile Brand Header */}
-            <div className="lg:hidden flex items-center justify-between pb-4 mb-2 border-b border-white/[0.06]">
-              <AuroraLogo size={34} showText />
-              <button
-                onClick={() => setAfkMode(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/12 border border-emerald-400/25 text-emerald-300 text-xs font-semibold"
-                title="Chế độ Treo máy"
-              >
-                <Leaf className="w-3.5 h-3.5" />
-                <span>Treo máy</span>
-              </button>
+            {/* Mobile Centered Brand Header */}
+            <div className="lg:hidden grid grid-cols-[1fr_auto_1fr] items-center pb-4 mb-2 border-b border-white/[0.06]">
+              <div />
+              <AuroraLogo size={40} showText centered />
+              <div className="flex justify-end">
+                <button
+                  onClick={() => setAfkMode(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/12 border border-emerald-400/25 text-emerald-300 text-xs font-semibold"
+                  title="Chế độ Treo máy"
+                >
+                  <Leaf className="w-3.5 h-3.5" />
+                  <span>Treo máy</span>
+                </button>
+              </div>
             </div>
             {detail ? (
               <DetailView
