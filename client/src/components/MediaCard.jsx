@@ -6,8 +6,8 @@ function MediaCard({ item, onClick, isArtist = false, fullWidth = false }) {
   return (
     <button
       onClick={onClick}
-      className={`group text-left p-3 rounded-2xl liquid-card ${
-        fullWidth ? 'w-full' : 'flex-shrink-0 w-40 sm:w-44'
+      className={`group text-left p-2.5 sm:p-3 rounded-2xl liquid-card ${
+        fullWidth ? 'w-full' : 'flex-shrink-0 w-36 sm:w-44'
       }`}
     >
       <div

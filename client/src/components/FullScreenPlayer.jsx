@@ -23,6 +23,7 @@ import {
   Crosshair,
   RotateCcw,
   Layers,
+  Timer,
 } from 'lucide-react';
 import { AUTO_DJ_MODES, usePlayerStore } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
@@ -163,6 +164,9 @@ function FullScreenPlayerInner({ onOpenArtist }) {
   const seekTo = usePlayerStore((s) => s.seekTo);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
+  const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
+  const sleepTimerLabel = usePlayerStore((s) => s.sleepTimerLabel);
+  const openSleepTimerModal = usePlayerStore((s) => s.openSleepTimerModal);
 
   const duration = useProgressStore((s) => s.duration);
   const isFav = useLibraryStore((s) => currentTrack && s.favorites.some((f) => f.id === currentTrack.id));
@@ -462,7 +466,7 @@ function FullScreenPlayerInner({ onOpenArtist }) {
       : null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#06070B] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 h-[100dvh] z-50 bg-[#06070B] flex flex-col overflow-hidden select-none safe-top">
       {/* =========================================================
           ADAPTIVE BACKDROP LAYER (3 selectable modes: Vivid / Sharp / Minimal)
          ========================================================= */}
@@ -538,7 +542,7 @@ function FullScreenPlayerInner({ onOpenArtist }) {
       )}
 
       {/* Header */}
-      <div className="relative z-10 flex items-center justify-between px-4 sm:px-6 pt-4 sm:pt-5 pb-2 gap-2">
+      <div className="relative z-10 flex items-center justify-between px-3.5 sm:px-6 pt-3 sm:pt-5 pb-1.5 gap-2 flex-shrink-0">
         <button
           onClick={() => setFullScreen(false)}
           className="p-2.5 rounded-full liquid-btn-ghost"
@@ -573,7 +577,7 @@ function FullScreenPlayerInner({ onOpenArtist }) {
         <div className="flex items-center gap-2">
           <button
             onClick={reloadCurrentTrack}
-            className={`p-2 rounded-full liquid-btn-ghost ${isBuffering ? 'text-amber-300 border-amber-400/30' : 'text-[#C4B5FD]'}`}
+            className={`hidden sm:inline-flex p-2 rounded-full liquid-btn-ghost ${isBuffering ? 'text-amber-300 border-amber-400/30' : 'text-[#C4B5FD]'}`}
             title="Làm mới nhanh luồng phát nếu nhạc bị đứng hoặc lag"
           >
             <RefreshCw className={`w-4 h-4 ${isBuffering ? 'animate-spin' : ''}`} />
@@ -588,7 +592,7 @@ function FullScreenPlayerInner({ onOpenArtist }) {
           </button>
           <button
             onClick={cycleBackdrop}
-            className="px-3 py-2 rounded-full liquid-btn-ghost text-xs font-medium inline-flex items-center gap-1.5"
+            className="hidden sm:inline-flex px-3 py-2 rounded-full liquid-btn-ghost text-xs font-medium items-center gap-1.5"
             title="Đổi hiệu ứng nền (Sống động / Nền rõ nét / Tối sâu)"
           >
             <BackdropIcon className="w-3.5 h-3.5 text-[#C4B5FD]" />
@@ -611,7 +615,7 @@ function FullScreenPlayerInner({ onOpenArtist }) {
       )}
 
       {/* Main Content Area */}
-      <div className="relative z-10 flex-1 overflow-y-auto no-scrollbar px-5 sm:px-8 py-3 flex flex-col items-center justify-center">
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar px-4 sm:px-8 py-2 sm:py-3 flex flex-col items-center justify-center">
         {fullScreenTab === 'cover' && (
           <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             {/* LEFT / CENTER STAGE: Crisp HD Cover + Aura Halo + Vinyl + Spectrum Visualizer */}
@@ -660,7 +664,7 @@ function FullScreenPlayerInner({ onOpenArtist }) {
                   }`}
                 >
                   <div
-                    className={`w-64 h-64 sm:w-80 sm:h-80 rounded-[24px] overflow-hidden bg-black/50 transition-transform duration-500 ${
+                    className={`w-56 h-56 sm:w-80 sm:h-80 rounded-[22px] sm:rounded-[24px] overflow-hidden bg-black/50 transition-transform duration-500 ${
                       isPlaying ? 'scale-100' : 'scale-[0.97] opacity-90'
                     }`}
                   >
@@ -676,7 +680,7 @@ function FullScreenPlayerInner({ onOpenArtist }) {
               </div>
 
               {/* Animated 20-bar Audio Spectrum Visualizer */}
-              <div className="mt-6 h-10 flex items-end justify-center gap-1.5 px-4">
+              <div className="hidden sm:flex mt-6 h-10 items-end justify-center gap-1.5 px-4">
                 {SPECTRUM_BARS.map((bar, idx) => (
                   <span
                     key={idx}
@@ -1103,23 +1107,39 @@ function FullScreenPlayerInner({ onOpenArtist }) {
       </div>
 
       {/* Controls Footer */}
-      <div className="relative z-10 px-5 sm:px-6 pb-6 sm:pb-7 pt-2 max-w-2xl w-full mx-auto">
+      <div className="relative z-10 px-3.5 sm:px-6 pb-4 sm:pb-7 pt-1.5 safe-bottom max-w-2xl w-full mx-auto flex-shrink-0">
         <div className="p-4 sm:p-5 rounded-3xl liquid-bar">
           <FullScreenProgressBar seekTo={seekTo} />
 
-          <div className="mt-3 flex items-center justify-between px-1 text-[11px]">
-            <button
-              onClick={cyclePlaybackRate}
-              className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition-colors ${
-                playbackRate !== 1
-                  ? 'bg-violet-500/25 text-[#C4B5FD] border border-violet-400/35'
-                  : 'text-[#9CA1B4] hover:text-white hover:bg-white/[0.08]'
-              }`}
-              title="Đổi tốc độ phát (0.75x - 2x)"
-            >
-              <Gauge className="w-3.5 h-3.5" />
-              <span className="font-semibold">{playbackRate}x</span>
-            </button>
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 px-0.5 text-[11px]">
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={cyclePlaybackRate}
+                className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition-colors ${
+                  playbackRate !== 1
+                    ? 'bg-violet-500/25 text-[#C4B5FD] border border-violet-400/35'
+                    : 'text-[#9CA1B4] hover:text-white hover:bg-white/[0.08]'
+                }`}
+                title="Đổi tốc độ phát (0.75x - 2x)"
+              >
+                <Gauge className="w-3.5 h-3.5" />
+                <span className="font-semibold">{playbackRate}x</span>
+              </button>
+              <button
+                onClick={() => openSleepTimerModal(currentTrack)}
+                className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition-colors ${
+                  sleepTimerMode
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                    : 'text-[#9CA1B4] hover:text-white hover:bg-white/[0.08]'
+                }`}
+                title="Hẹn giờ tắt tùy chọn bất kỳ mốc thời gian nào"
+              >
+                <Timer className="w-3.5 h-3.5" />
+                <span className="font-medium">
+                  {sleepTimerMode ? sleepTimerLabel || 'Hẹn giờ' : 'Hẹn giờ'}
+                </span>
+              </button>
+            </div>
             <div className="flex items-center gap-1.5">
               {queue.length > 1 && isPlaying && (
                 <button
@@ -1143,9 +1163,9 @@ function FullScreenPlayerInner({ onOpenArtist }) {
               >
                 <Disc3 className={`w-3.5 h-3.5 ${isCrossfading ? 'animate-spin' : ''}`} />
                 <span>
-                  Auto DJ:{' '}
+                  <span className="hidden sm:inline">Auto </span>DJ:{' '}
                   {djMixEnabled
-                    ? `${AUTO_DJ_MODES[djMixMode]?.shortLabel || 'Tùy chỉnh'} (${djMixDuration}s)`
+                    ? `${AUTO_DJ_MODES[djMixMode]?.shortLabel || 'Tùy chỉnh'} ${djMixDuration}s`
                     : 'Tắt'}
                 </span>
               </button>

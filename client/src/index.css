@@ -487,3 +487,62 @@ html[data-perf="lite"] .liquid-btn-primary {
   background: #7C3AED !important;
   box-shadow: none !important;
 }
+
+/* =========================================================
+   Minimalist Mobile Shell & Touch Hardening (iOS & Android)
+   ========================================================= */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+button,
+a,
+[role="button"],
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+.liquid-range {
+  touch-action: none;
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top, 0px), 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.mobile-mini-offset {
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 767px) {
+  .liquid-glass {
+    backdrop-filter: blur(8px) saturate(130%);
+    -webkit-backdrop-filter: blur(8px) saturate(130%);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  }
+  .liquid-bar {
+    backdrop-filter: blur(10px) saturate(135%);
+    -webkit-backdrop-filter: blur(10px) saturate(135%);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  .liquid-card {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(16, 18, 28, 0.78);
+  }
+}

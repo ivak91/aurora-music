@@ -51,6 +51,9 @@ export default function AfkMinimalPlayer() {
   const playerError = usePlayerStore((s) => s.playerError);
   const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
   const sleepTimerEnd = usePlayerStore((s) => s.sleepTimerEnd);
+  const sleepTimerPreset = usePlayerStore((s) => s.sleepTimerPreset);
+  const sleepTimerLabel = usePlayerStore((s) => s.sleepTimerLabel);
+  const openSleepTimerModal = usePlayerStore((s) => s.openSleepTimerModal);
 
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const nextTrack = usePlayerStore((s) => s.nextTrack);
@@ -111,6 +114,9 @@ export default function AfkMinimalPlayer() {
     if (sleepTimerMode === 'track') return 'Tắt sau bài này';
     if (sleepTimerMode === 'time' && sleepTimerEnd) {
       const minsLeft = Math.max(1, Math.ceil((sleepTimerEnd - nowMs) / 60000));
+      if (sleepTimerPreset === 'clock' && sleepTimerLabel) {
+        return `Tắt lúc ${sleepTimerLabel} (~${minsLeft}p)`;
+      }
       return `Còn ~${minsLeft} phút`;
     }
     return null;
@@ -142,7 +148,7 @@ export default function AfkMinimalPlayer() {
   }
 
   return (
-    <div className="min-h-screen bg-[#000000] text-[#E4E4E7] flex flex-col">
+    <div className="min-h-[100dvh] bg-[#000000] text-[#E4E4E7] flex flex-col safe-top safe-bottom">
       {/* Top Minimal Header */}
       <header className="border-b border-[#1E1E24] bg-[#08080A] px-4 py-3">
         <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2">
@@ -305,7 +311,7 @@ export default function AfkMinimalPlayer() {
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="hidden sm:flex items-center gap-2">
               <button
                 onClick={toggleMute}
                 className="p-2 rounded-lg bg-[#121216] border border-[#23232B] text-[#A1A1AA] hover:text-white"
@@ -340,14 +346,15 @@ export default function AfkMinimalPlayer() {
               {SLEEP_OPTIONS.map((opt) => {
                 const active =
                   (opt.id === null && !sleepTimerMode) ||
-                  (opt.id === 'track' && sleepTimerMode === 'track');
+                  (opt.id === 'track' && sleepTimerMode === 'track') ||
+                  (typeof opt.id === 'number' && sleepTimerPreset === opt.id);
                 return (
                   <button
                     key={String(opt.id)}
                     onClick={() => setSleepTimer(opt.id)}
-                    className={`px-2.5 py-1 rounded-md text-xs border ${
+                    className={`px-2.5 py-1.5 rounded-lg text-xs border ${
                       active
-                        ? 'bg-[#1D182E] border-violet-500/50 text-violet-300'
+                        ? 'bg-[#1D182E] border-violet-500/60 text-violet-200 font-semibold'
                         : 'bg-[#121216] border-[#23232B] text-[#A1A1AA] hover:text-white'
                     }`}
                   >
@@ -355,6 +362,20 @@ export default function AfkMinimalPlayer() {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => openSleepTimerModal(currentTrack)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs border font-medium ${
+                  sleepTimerPreset === 'custom' || sleepTimerPreset === 'clock'
+                    ? 'bg-[#1D182E] border-violet-400/70 text-violet-200 font-semibold'
+                    : 'bg-[#121216] border-violet-500/35 text-violet-300 hover:bg-[#1D182E]'
+                }`}
+                title="Tự đặt bất kỳ số phút hoặc mốc giờ cụ thể nào"
+              >
+                {sleepTimerPreset === 'custom' || sleepTimerPreset === 'clock'
+                  ? `Tùy chọn (${sleepTimerLabel})`
+                  : 'Tùy chọn...'}
+              </button>
             </div>
           </div>
         </section>
@@ -386,7 +407,7 @@ export default function AfkMinimalPlayer() {
             })}
           </div>
 
-          <div className="p-3 max-h-[380px] overflow-y-auto space-y-1">
+          <div className="p-3 max-h-[42dvh] sm:max-h-[380px] overflow-y-auto overscroll-contain space-y-1">
             {/* QUEUE TAB */}
             {panel === 'queue' && (
               <>

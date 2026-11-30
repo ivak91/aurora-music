@@ -26,7 +26,7 @@ const MobileMiniProgress = React.memo(function MobileMiniProgress() {
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
-    <div className="mt-2 h-1 w-full bg-white/10 rounded-full overflow-hidden">
+    <div className="mt-1.5 h-[2px] w-full bg-white/10 rounded-full overflow-hidden">
       <div
         className="h-full bg-gradient-to-r from-[#8B5CF6] via-[#6366F1] to-[#60A5FA] transition-[width] duration-300"
         style={{ width: `${pct}%` }}
@@ -86,33 +86,31 @@ export default function MiniPlayer() {
 
   return (
     <>
-      {/* Mobile Floating Liquid Glass Mini Player */}
+      {/* Mobile Minimalist Docked Mini Player (iOS & Android) */}
       <div
         onClick={() => setFullScreen(true, 'cover')}
-        className="lg:hidden fixed bottom-[78px] left-3 right-3 z-40 liquid-bar rounded-2xl p-2.5 cursor-pointer active:scale-[0.99] transition-transform"
+        className="lg:hidden fixed left-2.5 right-2.5 z-40 liquid-bar rounded-2xl px-2.5 pt-2 pb-1.5 cursor-pointer active:scale-[0.99] transition-transform select-none mobile-mini-offset"
       >
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl overflow-hidden flex-shrink-0 border border-white/10 bg-black/40">
+        <div className="flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-xl overflow-hidden flex-shrink-0 border border-white/10 bg-black/40">
             <HdImage src={currentTrack.thumbnail} videoId={currentTrack.videoId} alt={currentTrack.title} className="w-full h-full object-cover" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-semibold truncate text-white">{currentTrack.title}</div>
-            <div className="text-xs text-[#9498AC] truncate">{currentTrack.artist}</div>
+            <div className="text-[13px] font-semibold truncate text-white leading-tight">{currentTrack.title}</div>
+            <div className="text-[11px] text-[#9498AC] truncate mt-0.5">{currentTrack.artist}</div>
           </div>
-          <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
             <button
-              onClick={() => setAfkMode(true)}
-              className="p-2 text-emerald-300/90 hover:text-emerald-200"
-              title="Chế độ Treo máy (siêu nhẹ)"
+              onClick={() => toggleFavorite(currentTrack)}
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-[#9498AC] active:bg-white/10"
+              aria-label="Yêu thích"
             >
-              <Leaf className="w-4 h-4" />
-            </button>
-            <button onClick={() => toggleFavorite(currentTrack)} className="p-2 text-[#9498AC] hover:text-white">
-              <Heart className={`w-5 h-5 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : ''}`} />
+              <Heart className={`w-4 h-4 ${isFav ? 'fill-[#A78BFA] text-[#A78BFA]' : ''}`} />
             </button>
             <button
               onClick={togglePlay}
-              className="w-10 h-10 rounded-full liquid-btn-primary flex items-center justify-center"
+              className="w-9 h-9 rounded-full liquid-btn-primary flex items-center justify-center"
+              aria-label={isPlaying ? 'Tạm dừng' : 'Phát'}
             >
               {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
             </button>

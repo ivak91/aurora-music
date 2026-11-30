@@ -97,7 +97,7 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">{getGreeting()}</h1>
-          <p className="text-sm text-[#8E93A8] mt-1">
+          <p className="hidden sm:block text-sm text-[#8E93A8] mt-1">
             Khám phá nhạc Việt Nam, Remix & DJ, Album và bảng xếp hạng mới nhất.
           </p>
         </div>

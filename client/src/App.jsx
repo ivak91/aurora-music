@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Home, Search, Users, Library, Settings, Leaf } from 'lucide-react';
 import AuroraLogo from './components/AuroraLogo';
+import SleepTimerModal from './components/SleepTimerModal';
 import { useLibraryStore } from './stores/useLibraryStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { musicProvider } from './providers/musicProvider';
@@ -188,11 +189,12 @@ export default function App() {
       {/* Audio Engine stays mounted forever so switching AFK Mode NEVER interrupts music */}
       <PlayerEngine />
       <ToastHost />
+      <SleepTimerModal />
 
       {afkMode ? (
         <AfkMinimalPlayer />
       ) : (
-        <div className="min-h-screen aurora-canvas text-[#F4F5F8] flex selection:bg-violet-500/30 selection:text-white">
+        <div className="min-h-[100dvh] aurora-canvas text-[#F4F5F8] flex selection:bg-violet-500/30 selection:text-white">
           {/* Lightweight ambient backdrop (heavy animated orbs only run in Ultra mode) */}
           <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
             {perfMode === 'ultra' && (
@@ -258,7 +260,7 @@ export default function App() {
 
             <div className="pt-3 border-t border-white/[0.06] px-2">
               <div className="text-[11px] text-[#6E7285] flex items-center justify-between">
-                <span>Aurora v4.11.5</span>
+                <span>Aurora v4.11.6</span>
                 <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   24/7
@@ -268,19 +270,19 @@ export default function App() {
           </aside>
 
           {/* Main Content */}
-          <main className="relative z-10 flex-1 lg:pl-[268px] pb-44 lg:pb-32 px-4 sm:px-8 pt-4 sm:pt-6 max-w-7xl mx-auto w-full">
-            {/* Mobile Centered Brand Header */}
-            <div className="lg:hidden grid grid-cols-[1fr_auto_1fr] items-center pb-4 mb-2 border-b border-white/[0.06]">
+          <main className="relative z-10 flex-1 lg:pl-[268px] pb-40 lg:pb-32 px-3 sm:px-8 pt-3 sm:pt-6 safe-top max-w-7xl mx-auto w-full">
+            {/* Minimalist Mobile Brand Bar (iOS & Android) */}
+            <div className="lg:hidden grid grid-cols-[1fr_auto_1fr] items-center pb-3 mb-2">
               <div />
               <AuroraLogo centered compact />
               <div className="flex justify-end">
                 <button
                   onClick={() => setAfkMode(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/12 border border-emerald-400/25 text-emerald-300 text-xs font-semibold"
+                  className="w-9 h-9 rounded-full bg-emerald-500/12 border border-emerald-400/25 text-emerald-300 inline-flex items-center justify-center active:scale-95 transition-transform"
                   title="Chế độ Treo máy"
+                  aria-label="Chế độ Treo máy"
                 >
-                  <Leaf className="w-3.5 h-3.5" />
-                  <span>Treo máy</span>
+                  <Leaf className="w-4 h-4" />
                 </button>
               </div>
             </div>
@@ -314,24 +316,26 @@ export default function App() {
             )}
           </main>
 
-          {/* Mobile Floating Liquid Glass Bottom Dock */}
-          <nav className="lg:hidden fixed bottom-2.5 left-3 right-3 h-[60px] z-40 liquid-bar rounded-2xl flex items-center justify-around px-1">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = !detail && activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => switchTab(item.id)}
-                  className={`flex flex-col items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-xl transition-all ${
-                    active ? 'text-[#C4B5FD] bg-white/[0.08]' : 'text-[#8C90A4] hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-[18px] h-[18px]" />
-                  <span className="text-[10px] font-medium">{item.label}</span>
-                </button>
-              );
-            })}
+          {/* Minimalist Native-Style Mobile Bottom Bar (iOS & Android) */}
+          <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#090A12]/92 backdrop-blur-md border-t border-white/[0.08] safe-bottom">
+            <div className="h-[56px] flex items-center justify-around px-1">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = !detail && activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => switchTab(item.id)}
+                    className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl transition-colors ${
+                      active ? 'text-[#C4B5FD]' : 'text-[#7E8296] active:text-white'
+                    }`}
+                  >
+                    <Icon className={`w-[19px] h-[19px] ${active ? 'stroke-[2.4]' : ''}`} />
+                    <span className="text-[10px] font-medium leading-none">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </nav>
 
           <MiniPlayer />

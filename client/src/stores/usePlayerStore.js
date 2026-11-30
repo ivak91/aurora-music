@@ -202,6 +202,10 @@ export const usePlayerStore = create((set, get) => ({
   afkMode: false,
   sleepTimerMode: null, // null | 'time' | 'track'
   sleepTimerEnd: null,
+  sleepTimerPreset: null, // null | 15 | 30 | 60 | 'track' | 'custom' | 'clock'
+  sleepTimerLabel: '',
+  sleepTimerModalOpen: false,
+  sleepTimerTargetTrack: null,
   isFullScreen: false,
   fullScreenTab: 'cover',
   playerError: null,
@@ -601,25 +605,95 @@ export const usePlayerStore = create((set, get) => ({
   setAfkMode: (enabled) => set({ afkMode: Boolean(enabled) }),
   toggleAfkMode: () => set((s) => ({ afkMode: !s.afkMode })),
 
+  openSleepTimerModal: (track = null) =>
+    set({
+      sleepTimerModalOpen: true,
+      sleepTimerTargetTrack: track || get().currentTrack || null,
+    }),
+
+  closeSleepTimerModal: () =>
+    set({
+      sleepTimerModalOpen: false,
+      sleepTimerTargetTrack: null,
+    }),
+
   setSleepTimer: (option) => {
     if (!option) {
-      set({ sleepTimerMode: null, sleepTimerEnd: null });
+      set({
+        sleepTimerMode: null,
+        sleepTimerEnd: null,
+        sleepTimerPreset: null,
+        sleepTimerLabel: '',
+      });
       showToast('Đã tắt hẹn giờ');
       return;
     }
+
     if (option === 'track') {
-      set({ sleepTimerMode: 'track', sleepTimerEnd: null });
-      showToast('Sẽ dừng nhạc sau khi hết bài này', 'success');
+      set({
+        sleepTimerMode: 'track',
+        sleepTimerEnd: null,
+        sleepTimerPreset: 'track',
+        sleepTimerLabel: 'Hết bài',
+      });
+      showToast('Sẽ dừng nhạc sau khi hết bài hiện tại', 'success');
       return;
     }
-    const mins = Number(option);
+
+    // Custom exact clock time: { type: 'clock', time: 'HH:MM' }
+    if (typeof option === 'object' && option.type === 'clock' && typeof option.time === 'string') {
+      const m = option.time.trim().match(/^(\d{1,2}):(\d{2})$/);
+      if (!m) return;
+      const hh = Math.max(0, Math.min(23, parseInt(m[1], 10)));
+      const mm = Math.max(0, Math.min(59, parseInt(m[2], 10)));
+      const now = new Date();
+      const target = new Date(now);
+      target.setHours(hh, mm, 0, 0);
+      if (target.getTime() <= now.getTime() + 15000) {
+        target.setDate(target.getDate() + 1);
+      }
+      const label = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+      const diffMins = Math.max(1, Math.round((target.getTime() - now.getTime()) / 60000));
+      set({
+        sleepTimerMode: 'time',
+        sleepTimerEnd: target.getTime(),
+        sleepTimerPreset: 'clock',
+        sleepTimerLabel: label,
+      });
+      showToast(`Hẹn giờ tắt lúc ${label} (sau ~${diffMins} phút)`, 'success');
+      return;
+    }
+
+    // Custom or preset duration in minutes (number or { type: 'minutes', minutes: N })
+    const rawMins = typeof option === 'object' ? Number(option.minutes) : Number(option);
+    const mins = Math.max(1, Math.min(1440, Math.round(rawMins || 0)));
     if (mins > 0) {
-      set({ sleepTimerMode: 'time', sleepTimerEnd: Date.now() + mins * 60000 });
-      showToast(`Hẹn giờ tắt nhạc sau ${mins} phút`, 'success');
+      const isPreset = [15, 30, 60].includes(mins) && typeof option !== 'object';
+      const hrs = Math.floor(mins / 60);
+      const rem = mins % 60;
+      const pretty =
+        hrs > 0
+          ? rem > 0
+            ? `${hrs}g ${rem}p`
+            : `${hrs} giờ`
+          : `${mins} phút`;
+      set({
+        sleepTimerMode: 'time',
+        sleepTimerEnd: Date.now() + mins * 60000,
+        sleepTimerPreset: isPreset ? mins : 'custom',
+        sleepTimerLabel: hrs > 0 ? (rem > 0 ? `${hrs}g${rem}p` : `${hrs}g`) : `${mins}p`,
+      });
+      showToast(`Hẹn giờ tắt nhạc sau ${pretty}`, 'success');
     }
   },
 
-  clearSleepTimer: () => set({ sleepTimerMode: null, sleepTimerEnd: null }),
+  clearSleepTimer: () =>
+    set({
+      sleepTimerMode: null,
+      sleepTimerEnd: null,
+      sleepTimerPreset: null,
+      sleepTimerLabel: '',
+    }),
 
   peekNextTrack: () => {
     const { queue, currentIndex, repeat, sleepTimerMode } = get();
@@ -667,7 +741,7 @@ export const usePlayerStore = create((set, get) => ({
     }
 
     if (isAuto && sleepTimerMode === 'track') {
-      set({ isPlaying: false, isCrossfading: false, sleepTimerMode: null, sleepTimerEnd: null });
+      set({ isPlaying: false, isCrossfading: false, sleepTimerMode: null, sleepTimerEnd: null, sleepTimerPreset: null, sleepTimerLabel: '' });
       showToast('Đã dừng nhạc sau khi hết bài theo hẹn giờ');
       return;
     }

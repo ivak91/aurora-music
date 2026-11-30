@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, ListPlus, Play, MoreHorizontal } from 'lucide-react';
+import { Heart, ListPlus, Play, MoreHorizontal, Timer } from 'lucide-react';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { formatTime } from '../utils/format';
@@ -11,6 +11,7 @@ function TrackRow({ track, index, list, onAddToPlaylist, openFullScreenOnPlay = 
   const playTrack = usePlayerStore((s) => s.playTrack);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
+  const openSleepTimerModal = usePlayerStore((s) => s.openSleepTimerModal);
 
   const isFav = useLibraryStore((s) => s.favorites.some((f) => f.id === track.id));
   const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
@@ -68,6 +69,13 @@ function TrackRow({ track, index, list, onAddToPlaylist, openFullScreenOnPlay = 
       </div>
 
       <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+        <button
+          onClick={() => openSleepTimerModal(track)}
+          className="p-2 rounded-xl hover:bg-white/[0.08] text-[#8E93A8] hover:text-[#C4B5FD] transition-colors"
+          title="Hẹn giờ tắt tùy chọn cho bài hát này"
+        >
+          <Timer className="w-4 h-4" />
+        </button>
         <button
           onClick={() => toggleFavorite(track)}
           className="p-2 rounded-xl hover:bg-white/[0.08] text-[#8E93A8] hover:text-white transition-colors"
