@@ -54,6 +54,10 @@ export function DJMixSettings({
   isCrossfading = false,
   crossfadeProgress = 0,
   crossfadeStage = null,
+  mixxxXfadePos = -1,
+  mixxxDeckAVol = 85,
+  mixxxDeckBVol = 0,
+  mixxxActiveDeck = 0,
   canFadeNow = false,
   onModeChange,
   onToggle,
@@ -72,7 +76,7 @@ export function DJMixSettings({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-semibold text-white">Auto DJ kiểu Mixxx (2 Deck)</span>
+              <span className="text-sm font-semibold text-white">Mixxx Auto DJ Engine (2 Deck)</span>
               {isCrossfading && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 tabular-nums">
                   {crossfadeStage === 'preparing'
@@ -87,7 +91,7 @@ export function DJMixSettings({
               )}
             </div>
             <div className="text-[11px] text-[#8E93A8] leading-snug mt-0.5">
-              Hòa âm chồng 2 deck trực tiếp qua YouTube API với 3 đường cong Crossfader & bỏ đoạn lặng cuối bài.
+              Cổng thuật toán EngineXfader & AutoDJProcessor (Mixxx mã nguồn mở) cho 2 Deck YouTube song song.
             </div>
           </div>
         </div>
@@ -102,7 +106,7 @@ export function DJMixSettings({
               title="Hòa âm chuyển ngay sang bài tiếp theo kiểu Mixxx Fade Now"
             >
               <FastForward className="w-3.5 h-3.5" />
-              <span>Fade ngay</span>
+              <span>Thử Mix ngay</span>
             </button>
           )}
           <button
@@ -124,21 +128,60 @@ export function DJMixSettings({
         </div>
       </div>
 
-      {/* Live Deck A -> Deck B Mixxx Crossfader Meter */}
-      {isCrossfading && (
-        <div className="p-3 rounded-2xl bg-violet-500/10 border border-violet-400/25 space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums">
-            <span className="text-[#C4B5FD]">Deck cũ ({Math.max(0, 100 - crossfadeProgress)}%)</span>
-            <span className="text-emerald-300">
-              {crossfadeStage === 'preparing' ? 'Đang mở luồng Deck mới...' : `Hòa âm ${crossfadeProgress}%`}
-            </span>
-            <span className="text-[#93C5FD]">Deck mới ({crossfadeProgress}%)</span>
+      {/* Live Mixxx Dual-Deck & Crossfader Console (Always visible when enabled) */}
+      {enabled && (
+        <div className="p-3.5 rounded-2xl bg-black/35 border border-white/[0.08] space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] tabular-nums">
+                <span className={`font-bold ${mixxxActiveDeck === 0 ? 'text-[#C4B5FD]' : 'text-[#8E93A8]'}`}>
+                  DECK A {mixxxActiveDeck === 0 ? '• ACTIVE' : ''}
+                </span>
+                <span className="text-white/80 font-mono">{mixxxDeckAVol}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-violet-500 to-fuchsia-400 transition-[width] duration-75"
+                  style={{ width: `${Math.min(100, mixxxDeckAVol)}%` }}
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] tabular-nums">
+                <span className={`font-bold ${mixxxActiveDeck === 1 ? 'text-[#93C5FD]' : 'text-[#8E93A8]'}`}>
+                  DECK B {mixxxActiveDeck === 1 ? '• ACTIVE' : ''}
+                </span>
+                <span className="text-white/80 font-mono">{mixxxDeckBVol}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-sky-400 to-indigo-400 transition-[width] duration-75"
+                  style={{ width: `${Math.min(100, mixxxDeckBVol)}%` }}
+                />
+              </div>
+            </div>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-violet-400 via-fuchsia-400 to-sky-400 transition-[width] duration-100"
-              style={{ width: `${crossfadeProgress}%` }}
-            />
+
+          {/* Physical Mixxx Crossfader Position Bar (-1.0 -> +1.0) */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10px] text-[#8E93A8]">
+              <span>A (-1.0)</span>
+              <span className={isCrossfading ? 'text-emerald-300 font-semibold' : 'text-[#9CA1B4]'}>
+                {isCrossfading
+                  ? crossfadeStage === 'preparing'
+                    ? 'Đang chuẩn bị Deck nhận...'
+                    : `Mixxx Crossfader • ${crossfadeProgress}%`
+                  : 'Mixxx Crossfader (Sẵn sàng)'}
+              </span>
+              <span>B (+1.0)</span>
+            </div>
+            <div className="relative h-2 rounded-full bg-white/10">
+              <div className="absolute left-1/2 top-0 bottom-0 w-[1px] bg-white/25" />
+              <div
+                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-3.5 rounded-md bg-white border border-violet-300 shadow-[0_0_12px_rgba(167,139,250,0.85)] transition-[left] duration-75"
+                style={{ left: `${Math.max(4, Math.min(96, ((mixxxXfadePos + 1) / 2) * 100))}%` }}
+              />
+            </div>
           </div>
         </div>
       )}

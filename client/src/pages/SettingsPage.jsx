@@ -67,6 +67,10 @@ export default function SettingsPage() {
   const isCrossfading = usePlayerStore((s) => s.isCrossfading);
   const crossfadeProgress = usePlayerStore((s) => s.crossfadeProgress);
   const crossfadeStage = usePlayerStore((s) => s.crossfadeStage);
+  const mixxxXfadePos = usePlayerStore((s) => s.mixxxXfadePos);
+  const mixxxDeckAVol = usePlayerStore((s) => s.mixxxDeckAVol);
+  const mixxxDeckBVol = usePlayerStore((s) => s.mixxxDeckBVol);
+  const mixxxActiveDeck = usePlayerStore((s) => s.mixxxActiveDeck);
   const queueLength = usePlayerStore((s) => s.queue.length);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const setDjMixMode = usePlayerStore((s) => s.setDjMixMode);
@@ -76,7 +80,7 @@ export default function SettingsPage() {
   const setDjOutroTrim = usePlayerStore((s) => s.setDjOutroTrim);
   const fadeToNextTrack = usePlayerStore((s) => s.fadeToNextTrack);
 
-  const appVersion = window.auroraDesktop?.appVersion || '4.11.7';
+  const appVersion = window.auroraDesktop?.appVersion || '4.11.8';
   const fileInputRef = React.useRef(null);
 
   const handleExportJson = () => {
@@ -169,6 +173,10 @@ export default function SettingsPage() {
         isCrossfading={isCrossfading}
         crossfadeProgress={crossfadeProgress}
         crossfadeStage={crossfadeStage}
+        mixxxXfadePos={mixxxXfadePos}
+        mixxxDeckAVol={mixxxDeckAVol}
+        mixxxDeckBVol={mixxxDeckBVol}
+        mixxxActiveDeck={mixxxActiveDeck}
         canFadeNow={isPlaying && queueLength > 1}
         onModeChange={setDjMixMode}
         onToggle={setDjMixEnabled}

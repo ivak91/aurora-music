@@ -11,9 +11,9 @@ const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
 export const AUTO_DJ_MODES = {
   smooth: {
     id: 'smooth',
-    label: 'Auto DJ Chuẩn',
+    label: 'Fade At Outro (Mixxx)',
     shortLabel: 'Chuẩn',
-    desc: 'Hòa âm mượt 6s theo đường cong Equal-Power, bỏ 2s lặng cuối bài.',
+    desc: 'Chuẩn Mixxx AutoDJ: hòa âm 6s theo đường cong Constant-Power (-3dB), bỏ 2s lặng cuối.',
     enabled: true,
     duration: 6,
     curve: 'equal_power',
@@ -21,23 +21,23 @@ export const AUTO_DJ_MODES = {
   },
   lounge: {
     id: 'lounge',
-    label: 'Smooth Lounge',
+    label: 'Full Intro + Outro',
     shortLabel: 'Lounge',
-    desc: 'Giao thoa dài êm ái 9s, giữ trọn cảm xúc cho Ballad, Chill & Acoustic.',
+    desc: 'Giao thoa dài êm ái 9s kiểu Mixxx Lounge, cực mượt cho Ballad, Chill & Acoustic.',
     enabled: true,
     duration: 9,
     curve: 'equal_power',
-    outroTrim: 2,
+    outroTrim: 1,
   },
   club: {
     id: 'club',
-    label: 'Club Cut (Mixxx)',
+    label: 'Club Fast Cut (Mixxx)',
     shortLabel: 'Club',
-    desc: 'Chuyển dứt khoát 3s bằng Fast Cut để tránh rối trống cho Remix & Vinahouse.',
+    desc: 'Đường cong Fast Cut 3s (Transform 2.6) đẩy bài mới dứt khoát cho Remix & Vinahouse.',
     enabled: true,
     duration: 3,
     curve: 'fast_cut',
-    outroTrim: 4,
+    outroTrim: 3,
   },
   off: {
     id: 'off',
@@ -54,18 +54,18 @@ export const AUTO_DJ_MODES = {
 export const CROSSFADER_CURVES = {
   equal_power: {
     id: 'equal_power',
-    label: 'Equal-Power',
-    desc: 'Mềm mại • giữ 100% âm lượng',
+    label: 'Constant Power',
+    desc: 'Mixxx -3dB • êm ái giữ năng lượng',
   },
   linear: {
     id: 'linear',
-    label: 'Linear',
-    desc: 'Cân bằng • lắng nhẹ ở giữa',
+    label: 'Linear Dip',
+    desc: 'Mixxx -6dB • giảm đều rõ rệt ở giữa',
   },
   fast_cut: {
     id: 'fast_cut',
     label: 'Fast Cut',
-    desc: 'Dứt khoát • chuẩn Club / Remix',
+    desc: 'Mixxx Club • cắt gọn, giữ lực trống',
   },
 };
 
@@ -225,12 +225,38 @@ export const usePlayerStore = create((set, get) => ({
   isCrossfading: false,
   crossfadeProgress: 0,
   crossfadeStage: null, // null | 'preparing' | 'mixing'
+  mixxxXfadePos: -1,    // -1.0 (Deck A) -> 0.0 (Center) -> +1.0 (Deck B)
+  mixxxDeckAVol: 85,
+  mixxxDeckBVol: 0,
+  mixxxActiveDeck: 0,   // 0 = Deck A, 1 = Deck B
+  mixxxState: 'IDLE',
 
   setCrossfading: (isCrossfading, progress = 0, stage = null) =>
     set({
       isCrossfading: Boolean(isCrossfading),
       crossfadeProgress: isCrossfading ? Math.max(0, Math.min(100, Math.round(progress))) : 0,
       crossfadeStage: isCrossfading ? stage || 'mixing' : null,
+    }),
+
+  setMixxxTelemetry: ({
+    isCrossfading,
+    progress = 0,
+    stage = null,
+    xfadePos = -1,
+    deckAVol = 0,
+    deckBVol = 0,
+    activeDeckIdx = 0,
+    mixxxState = 'IDLE',
+  }) =>
+    set({
+      isCrossfading: Boolean(isCrossfading),
+      crossfadeProgress: isCrossfading ? Math.max(0, Math.min(100, Math.round(progress))) : 0,
+      crossfadeStage: isCrossfading ? stage || 'mixing' : null,
+      mixxxXfadePos: Number.isFinite(xfadePos) ? xfadePos : -1,
+      mixxxDeckAVol: Math.max(0, Math.min(100, Math.round(deckAVol))),
+      mixxxDeckBVol: Math.max(0, Math.min(100, Math.round(deckBVol))),
+      mixxxActiveDeck: activeDeckIdx === 1 ? 1 : 0,
+      mixxxState: mixxxState || 'IDLE',
     }),
 
   setDjMixMode: (modeId) => {

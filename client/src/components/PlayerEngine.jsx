@@ -8,11 +8,11 @@ import {
 } from '../stores/usePlayerStore';
 import { useProgressStore } from '../stores/useProgressStore';
 import { showToast } from '../stores/useToastStore';
-
-const IS_IOS =
-  typeof navigator !== 'undefined' &&
-  (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+import {
+  IS_IOS_WEBKIT,
+  MixxxAutoDJController,
+  setDeckVolumeSafe,
+} from '../audio/mixxxEngine';
 
 let ytApiPromise = null;
 function loadYouTubeIframeApi() {
@@ -47,42 +47,6 @@ function loadYouTubeIframeApi() {
   return ytApiPromise;
 }
 
-/**
- * Perceptually tuned Mixxx Crossfader curves for YouTube IFrame 0..100 volume scale.
- * Guarantees audible, smooth fade-out on Deck A overlapping with smooth fade-in on Deck B.
- */
-function computeMixxxCrossfade(t, curve = 'equal_power') {
-  const c = Math.max(0, Math.min(1, t));
-  if (curve === 'linear') {
-    return { outGain: 1 - c, inGain: c };
-  }
-  if (curve === 'fast_cut') {
-    // Mixxx Club / Fast Cut: giữ bài cũ chắc rồi cắt gọn, đẩy bài mới lên dứt khoát
-    const outGain = Math.cos(Math.pow(c, 2.0) * 0.5 * Math.PI);
-    const inGain = Math.sin(Math.pow(c, 0.5) * 0.5 * Math.PI);
-    return { outGain, inGain };
-  }
-  // Balanced Equal-Power (tuned for YouTube's volume scale so fade-out & overlap are clearly audible)
-  return {
-    outGain: Math.pow(Math.cos(c * 0.5 * Math.PI), 1.35),
-    inGain: Math.pow(Math.sin(c * 0.5 * Math.PI), 1.35),
-  };
-}
-
-function applyDeckVolume(deck, vol, isMuted) {
-  if (!deck) return;
-  try {
-    const safeVol = Math.max(0, Math.min(100, Math.round(Number(vol) || 0)));
-    if (isMuted || safeVol <= 0) {
-      deck.setVolume?.(0);
-      deck.mute?.();
-    } else {
-      deck.unMute?.();
-      deck.setVolume?.(safeVol);
-    }
-  } catch {}
-}
-
 export default function PlayerEngine() {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
@@ -98,15 +62,6 @@ export default function PlayerEngine() {
   // Dual-Deck YouTube IFrame Refs (Deck A = 0, Deck B = 1)
   const decksRef = useRef([null, null]);
   const deckReadyRef = useRef([false, false]);
-  const activeDeckIdxRef = useRef(0);
-
-  // True 2-Phase Auto DJ Mixxx transition refs
-  const isMixingRef = useRef(false);
-  const mixArmTimerRef = useRef(null);
-  const mixFadeTimerRef = useRef(null);
-  const mixNudgeTimerRef = useRef(null);
-  const cuedNextVideoIdRef = useRef(null);
-  const mixTriggeredForTrackRef = useRef('');
 
   // Direct Audio fallback & Watchdog refs
   const audioRef = useRef(null);
@@ -116,47 +71,40 @@ export default function PlayerEngine() {
   const lastProgressTimeRef = useRef(0);
   const lastGoodTimeRef = useRef(0);
 
-  const getActiveDeck = () => decksRef.current[activeDeckIdxRef.current];
-  const getStandbyDeck = () => decksRef.current[1 - activeDeckIdxRef.current];
-  const isActiveDeckReady = () => Boolean(deckReadyRef.current[activeDeckIdxRef.current] && getActiveDeck());
+  // Instantiate standalone Mixxx AutoDJ Controller once
+  const mixxxRef = useRef(null);
+  if (!mixxxRef.current) {
+    mixxxRef.current = new MixxxAutoDJController({
+      getDecks: () => decksRef.current,
+      isDeckReady: (idx) => Boolean(deckReadyRef.current[idx] && decksRef.current[idx]),
+      getPlaybackConfig: () => {
+        const s = usePlayerStore.getState();
+        return {
+          volume: s.volume,
+          isMuted: s.isMuted,
+          playbackRate: s.playbackRate || 1,
+          durationSec: s.djMixDuration || 6,
+          curve: s.djMixCurve || 'equal_power',
+        };
+      },
+      onCommitTrack: (nextTrack, nextIndex) => {
+        const s = usePlayerStore.getState();
+        stallCountRef.current = 0;
+        recoveryStageRef.current = 0;
+        lastProgressTimeRef.current = 0;
+        lastGoodTimeRef.current = 0;
+        loadedTrackKeyRef.current = `${nextTrack.id}:${s.playTrigger}`;
+        s.commitDJTransition(nextTrack, nextIndex);
+      },
+      onTelemetry: (telemetry) => {
+        usePlayerStore.getState().setMixxxTelemetry(telemetry);
+      },
+    });
+  }
 
-  const clearAllMixTimers = () => {
-    if (mixArmTimerRef.current) {
-      clearInterval(mixArmTimerRef.current);
-      mixArmTimerRef.current = null;
-    }
-    if (mixFadeTimerRef.current) {
-      clearInterval(mixFadeTimerRef.current);
-      mixFadeTimerRef.current = null;
-    }
-    if (mixNudgeTimerRef.current) {
-      clearTimeout(mixNudgeTimerRef.current);
-      mixNudgeTimerRef.current = null;
-    }
-  };
-
-  const cancelDJMix = (restoreVolume = true) => {
-    clearAllMixTimers();
-    const wasMixing = isMixingRef.current;
-    isMixingRef.current = false;
-    if (wasMixing) {
-      usePlayerStore.getState().setCrossfading(false, 0, null);
-    }
-
-    const standby = getStandbyDeck();
-    if (standby) {
-      try {
-        standby.setVolume?.(0);
-        standby.mute?.();
-        standby.stopVideo?.();
-      } catch {}
-    }
-
-    if (restoreVolume && wasMixing) {
-      const store = usePlayerStore.getState();
-      applyDeckVolume(getActiveDeck(), store.volume, store.isMuted);
-    }
-  };
+  const getActiveDeckIdx = () => mixxxRef.current.getActiveDeckIdx();
+  const getActiveDeck = () => decksRef.current[getActiveDeckIdx()];
+  const isActiveDeckReady = () => Boolean(deckReadyRef.current[getActiveDeckIdx()] && getActiveDeck());
 
   /** Khôi phục luồng phát tức thì (tự đổi sang Deck dự phòng sạch nếu Deck chính đang treo) */
   const hardRecoverActiveTrack = (resumeSeconds = null) => {
@@ -164,7 +112,7 @@ export default function PlayerEngine() {
     const active = store.currentTrack;
     if (!active) return;
 
-    cancelDJMix(false);
+    mixxxRef.current.cancel(false);
     stallCountRef.current = 0;
 
     if (active.videoId) {
@@ -175,22 +123,21 @@ export default function PlayerEngine() {
           : lastGoodTimeRef.current || useProgressStore.getState().currentTime || 0
       );
 
-      const standbyIdx = 1 - activeDeckIdxRef.current;
+      const standbyIdx = mixxxRef.current.getStandbyDeckIdx();
       if (deckReadyRef.current[standbyIdx] && decksRef.current[standbyIdx]) {
         try {
           getActiveDeck()?.setVolume?.(0);
-          getActiveDeck()?.mute?.();
           getActiveDeck()?.stopVideo?.();
         } catch {}
-        activeDeckIdxRef.current = standbyIdx;
+        mixxxRef.current.setActiveDeckIdx(standbyIdx);
       }
 
       const freshDeck = getActiveDeck();
       if (freshDeck?.loadVideoById) {
-        cuedNextVideoIdRef.current = null;
+        mixxxRef.current.clearCued();
         loadedTrackKeyRef.current = `${active.id}:${store.playTrigger}`;
         try {
-          applyDeckVolume(freshDeck, store.volume, store.isMuted);
+          setDeckVolumeSafe(freshDeck, store.volume, { isUserMuted: store.isMuted });
           freshDeck.setPlaybackRate?.(store.playbackRate || 1);
           freshDeck.loadVideoById({
             videoId: active.videoId,
@@ -207,306 +154,24 @@ export default function PlayerEngine() {
     }
   };
 
-  /**
-   * Bắt đầu chuyển bài kiểu Auto DJ Mixxx 2 Deck THỰC SỰ:
-   * - Giai đoạn 1 (Chuẩn bị): Giữ nguyên âm lượng bài cũ; nạp bài mới vào Deck dự phòng ở trạng thái MUTE + Volume 0
-   *   và ĐỢI bài mới thực sự vào trạng thái PLAYING (có tiếng) mới bắt đầu hòa âm -> triệt tiêu lỗi nhảy ngang / bật 100% âm lượng!
-   * - Giai đoạn 2 (Hòa âm): Chạy bộ đếm 40ms (hoạt động cả khi thu nhỏ tab) kéo giảm âm lượng Deck cũ và tăng đều Deck mới
-   *   cùng lúc theo đường cong Mixxx (Equal-Power / Linear / Fast Cut), chỉ gửi lệnh khi mức âm lượng thay đổi.
-   * - Riêng iOS Safari (phần cứng chỉ cho phát 1 iframe): Tự chuyển sang hòa âm nối tiếp (giảm êm bài cũ về 0 -> tăng êm bài mới lên 100%).
-   */
-  const startDJCrossfade = (nextInfo, durationSecOverride = null, isManualFadeNow = false) => {
-    const store = usePlayerStore.getState();
-    if (isMixingRef.current || !nextInfo?.track?.videoId) return false;
-
-    const outgoingIdx = activeDeckIdxRef.current;
-    const incomingIdx = 1 - outgoingIdx;
-    const outgoing = decksRef.current[outgoingIdx];
-    const incoming = decksRef.current[incomingIdx];
-
-    if (!outgoing || !incoming || !deckReadyRef.current[incomingIdx]) {
-      return false;
-    }
-
-    const nextTrack = nextInfo.track;
-    const requestedSec =
-      typeof durationSecOverride === 'number' && durationSecOverride > 0
-        ? durationSecOverride
-        : store.djMixDuration || 6;
-    const requestedMixMs = Math.max(2000, Math.min(12000, requestedSec * 1000));
-    const curveType = store.djMixCurve || 'equal_power';
-
-    isMixingRef.current = true;
-    clearAllMixTimers();
-    store.setCrossfading(true, 0, 'preparing');
-
-    const finishCrossfade = () => {
-      clearAllMixTimers();
-      isMixingRef.current = false;
-      const finalStore = usePlayerStore.getState();
-      finalStore.setCrossfading(false, 0, null);
-      try {
-        outgoing.setVolume?.(0);
-        outgoing.mute?.();
-        outgoing.stopVideo?.();
-      } catch {}
-      applyDeckVolume(incoming, finalStore.volume, finalStore.isMuted);
+  // Unlock standby Deck B on the user's very first interaction (Chrome/Edge/Android autoplay policy)
+  useEffect(() => {
+    const onFirstGesture = () => {
+      mixxxRef.current?.unlockStandbyDeckOnGesture();
     };
-
-    // --- NHÁNH RIÊNG CHO iOS SAFARI (2-Stage Fade Out -> Fade In mượt mà, không bị iOS cắt đột ngột) ---
-    if (IS_IOS) {
-      const outFadeMs = Math.min(3500, Math.max(1500, Math.round(requestedMixMs * 0.45)));
-      const inFadeMs = Math.min(4000, Math.max(1500, Math.round(requestedMixMs * 0.55)));
-      const outStart = Date.now();
-      let lastOutVol = -1;
-
-      mixFadeTimerRef.current = setInterval(() => {
-        if (!isMixingRef.current) {
-          clearAllMixTimers();
-          return;
-        }
-        const liveStore = usePlayerStore.getState();
-        const maxVol = liveStore.isMuted ? 0 : liveStore.volume;
-        const tOut = Math.min((Date.now() - outStart) / outFadeMs, 1);
-        const outVol = Math.round(Math.pow(1 - tOut, 1.35) * maxVol);
-        if (outVol !== lastOutVol) {
-          lastOutVol = outVol;
-          try {
-            outgoing.setVolume?.(Math.max(0, outVol));
-          } catch {}
-        }
-        liveStore.setCrossfading(true, Math.round(tOut * 50), 'mixing');
-
-        if (tOut >= 1) {
-          clearInterval(mixFadeTimerRef.current);
-          mixFadeTimerRef.current = null;
-          try {
-            outgoing.setVolume?.(0);
-            outgoing.mute?.();
-            outgoing.stopVideo?.();
-          } catch {}
-
-          // Nạp bài mới vào Deck nhận và tăng êm từ 0 -> maxVol
-          activeDeckIdxRef.current = incomingIdx;
-          cuedNextVideoIdRef.current = null;
-          stallCountRef.current = 0;
-          recoveryStageRef.current = 0;
-          lastProgressTimeRef.current = 0;
-          lastGoodTimeRef.current = 0;
-          loadedTrackKeyRef.current = `${nextTrack.id}:${liveStore.playTrigger}`;
-          liveStore.commitDJTransition(nextTrack, nextInfo.index);
-
-          try {
-            incoming.mute?.();
-            incoming.setVolume?.(0);
-            incoming.setPlaybackRate?.(liveStore.playbackRate || 1);
-            incoming.loadVideoById?.({
-              videoId: nextTrack.videoId,
-              startSeconds: 0,
-              suggestedQuality: 'small',
-            });
-          } catch {
-            finishCrossfade();
-            return;
-          }
-
-          const armStart = Date.now();
-          mixArmTimerRef.current = setInterval(() => {
-            if (!isMixingRef.current) {
-              clearAllMixTimers();
-              return;
-            }
-            const st = incoming.getPlayerState?.();
-            const curT = incoming.getCurrentTime?.() || 0;
-            if ((st === 1 && curT >= 0.03) || Date.now() - armStart >= 2600) {
-              clearInterval(mixArmTimerRef.current);
-              mixArmTimerRef.current = null;
-              const sNow = usePlayerStore.getState();
-              try {
-                incoming.setVolume?.(0);
-                if (!sNow.isMuted) incoming.unMute?.();
-                incoming.setVolume?.(0);
-              } catch {}
-
-              const inStart = Date.now();
-              let lastInVol = -1;
-              mixFadeTimerRef.current = setInterval(() => {
-                if (!isMixingRef.current) {
-                  clearAllMixTimers();
-                  return;
-                }
-                const sLive = usePlayerStore.getState();
-                const mVol = sLive.isMuted ? 0 : sLive.volume;
-                const tIn = Math.min((Date.now() - inStart) / inFadeMs, 1);
-                const inVol = Math.round(Math.pow(tIn, 1.15) * mVol);
-                if (inVol !== lastInVol) {
-                  lastInVol = inVol;
-                  try {
-                    incoming.setVolume?.(Math.min(100, Math.max(0, inVol)));
-                  } catch {}
-                }
-                sLive.setCrossfading(true, 50 + Math.round(tIn * 50), 'mixing');
-                if (tIn >= 1) finishCrossfade();
-              }, 40);
-            }
-          }, 50);
-        }
-      }, 40);
-
-      return true;
-    }
-
-    // --- NHÁNH CHÍNH PC & ANDROID: HÒA ÂM CHỒNG 2 DECK ĐỒNG THỜI (TRUE MIXXX CROSSFADE) ---
-    // Bước 1: Khóa tiếng Deck mới (mute + volume 0) và nạp phát ngay để bộ đệm sẵn sàng
-    try {
-      incoming.mute?.();
-      incoming.setVolume?.(0);
-      incoming.setPlaybackRate?.(store.playbackRate || 1);
-      incoming.loadVideoById?.({
-        videoId: nextTrack.videoId,
-        startSeconds: 0,
-        suggestedQuality: 'small',
-      });
-      mixNudgeTimerRef.current = setTimeout(() => {
-        try {
-          if (isMixingRef.current && incoming.getPlayerState?.() !== 1) {
-            incoming.mute?.();
-            incoming.setVolume?.(0);
-            incoming.playVideo?.();
-          }
-        } catch {}
-      }, 550);
-    } catch {
-      isMixingRef.current = false;
-      store.setCrossfading(false, 0, null);
-      return false;
-    }
-
-    const beginSimultaneousRamp = () => {
-      if (!isMixingRef.current) return;
-      clearAllMixTimers();
-
-      const liveStore = usePlayerStore.getState();
-      const rate = liveStore.playbackRate || 1;
-      const outDur = outgoing.getDuration?.() || 0;
-      const outCur = outgoing.getCurrentTime?.() || 0;
-      const outRemSec = outDur > 0 ? Math.max(0, (outDur - outCur) / rate) : requestedSec;
-
-      // Tự căn thời lượng hòa âm vừa khít trước khi bài cũ hết hẳn để không bao giờ bị cắt ngang
-      let effectiveMixMs = requestedMixMs;
-      if (!isManualFadeNow && outRemSec > 1.2) {
-        effectiveMixMs = Math.min(requestedMixMs, Math.max(2000, Math.round((outRemSec - 0.35) * 1000)));
-      } else if (isManualFadeNow && outRemSec > 1.0 && outRemSec < requestedSec) {
-        effectiveMixMs = Math.max(1800, Math.round((outRemSec - 0.25) * 1000));
-      }
-
-      // Chuyển quyền Deck chính sang Deck mới (Smart Lyrics bắt đầu từ 0:00 chuẩn xác)
-      // nhưng Deck cũ VẪN tiếp tục phát và giảm dần âm lượng song song!
-      activeDeckIdxRef.current = incomingIdx;
-      cuedNextVideoIdRef.current = null;
-      stallCountRef.current = 0;
-      recoveryStageRef.current = 0;
-      lastProgressTimeRef.current = 0;
-      lastGoodTimeRef.current = 0;
-      loadedTrackKeyRef.current = `${nextTrack.id}:${liveStore.playTrigger}`;
-      liveStore.commitDJTransition(nextTrack, nextInfo.index);
-
-      // Ép âm lượng Deck mới về 0 TRƯỚC và SAU khi mở tiếng (chống YouTube tự bật 100%)
-      try {
-        incoming.setVolume?.(0);
-        if (!liveStore.isMuted) {
-          incoming.unMute?.();
-          outgoing.unMute?.();
-        }
-        incoming.setVolume?.(0);
-      } catch {}
-
-      const fadeStartMs = Date.now();
-      let lastOutVol = -1;
-      let lastInVol = -1;
-      let lastUiPct = -1;
-      let unmutedConfirmed = false;
-
-      // Vòng hòa âm 25 bước/giây (setInterval chạy đều cả khi thu nhỏ/đổi tab!)
-      mixFadeTimerRef.current = setInterval(() => {
-        if (!isMixingRef.current) {
-          clearAllMixTimers();
-          return;
-        }
-
-        const sLive = usePlayerStore.getState();
-        const maxVol = sLive.isMuted ? 0 : sLive.volume;
-        const t = Math.min((Date.now() - fadeStartMs) / effectiveMixMs, 1);
-
-        const { outGain, inGain } = computeMixxxCrossfade(t, curveType);
-        const outVol = Math.round(outGain * maxVol);
-        const inVol = Math.round(inGain * maxVol);
-
-        try {
-          if (outVol !== lastOutVol) {
-            lastOutVol = outVol;
-            outgoing.setVolume?.(Math.max(0, outVol));
-          }
-          if (inVol !== lastInVol) {
-            lastInVol = inVol;
-            if (!unmutedConfirmed && !sLive.isMuted && inVol > 0) {
-              unmutedConfirmed = true;
-              incoming.unMute?.();
-            }
-            incoming.setVolume?.(Math.min(100, Math.max(0, inVol)));
-          }
-        } catch {}
-
-        const pct = Math.round(t * 100);
-        if (pct - lastUiPct >= 5 || pct === 100) {
-          lastUiPct = pct;
-          sLive.setCrossfading(true, pct, 'mixing');
-        }
-
-        if (t >= 1) {
-          finishCrossfade();
-        }
-      }, 40);
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('keydown', onFirstGesture, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
     };
+  }, []);
 
-    // Bước 2: Đợi Deck mới thực sự vào trạng thái PLAYING (có âm thanh) rồi mới chạy ramp hòa âm
-    const armStartMs = Date.now();
-    mixArmTimerRef.current = setInterval(() => {
-      if (!isMixingRef.current) {
-        clearAllMixTimers();
-        return;
-      }
-
-      try {
-        incoming.setVolume?.(0);
-        const inState = incoming.getPlayerState?.();
-        const inCur = incoming.getCurrentTime?.() || 0;
-        const outState = outgoing.getPlayerState?.();
-        const outDur = outgoing.getDuration?.() || 0;
-        const outCur = outgoing.getCurrentTime?.() || 0;
-        const outRem = outDur > 0 ? Math.max(0, outDur - outCur) : 99;
-        const elapsedArm = Date.now() - armStartMs;
-
-        const incomingAudioLive = inState === 1 && inCur >= 0.03;
-        const outgoingAlmostDone = !isManualFadeNow && (outState === 0 || outRem <= Math.max(2.2, requestedSec - 0.3));
-        const armTimedOut = elapsedArm >= 3200;
-
-        if (incomingAudioLive || outgoingAlmostDone || armTimedOut) {
-          beginSimultaneousRamp();
-        }
-      } catch {
-        beginSimultaneousRamp();
-      }
-    }, 50);
-
-    return true;
-  };
-
-  // Register unified seek & Mixxx Fade Now handlers
+  // Register unified Seek, Mixxx Fade Now & Instant Reload handlers
   useEffect(() => {
     registerSeekHandler((sec) => {
-      cancelDJMix(true);
-      mixTriggeredForTrackRef.current = '';
+      mixxxRef.current.cancel(true);
+      mixxxRef.current.resetTriggerKey();
       try {
         if (usePlayerStore.getState().currentTrack?.videoId && isActiveDeckReady()) {
           getActiveDeck().seekTo?.(sec, true);
@@ -519,8 +184,12 @@ export default function PlayerEngine() {
     registerFadeNowHandler((nextInfo) => {
       const store = usePlayerStore.getState();
       if (!store.currentTrack?.videoId || !nextInfo?.track?.videoId) return false;
+      mixxxRef.current.unlockStandbyDeckOnGesture();
       const quickSec = store.djMixEnabled ? store.djMixDuration : 5;
-      return startDJCrossfade(nextInfo, quickSec, true);
+      return mixxxRef.current.startTransition(nextInfo, {
+        durationSecOverride: quickSec,
+        isManualFadeNow: true,
+      });
     });
 
     registerReloadHandler(() => {
@@ -547,8 +216,8 @@ export default function PlayerEngine() {
 
         const createDeck = (elementId, deckIndex) =>
           new YT.Player(elementId, {
-            width: '100%',
-            height: '100%',
+            width: '200',
+            height: '200',
             playerVars: {
               autoplay: 0,
               controls: 0,
@@ -563,11 +232,14 @@ export default function PlayerEngine() {
                 deckReadyRef.current[deckIndex] = true;
                 try {
                   const iframe = e.target.getIframe?.();
-                  if (iframe) iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+                  if (iframe) {
+                    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+                    iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
+                  }
                   const store = usePlayerStore.getState();
 
-                  if (deckIndex === activeDeckIdxRef.current) {
-                    applyDeckVolume(e.target, store.volume, store.isMuted);
+                  if (deckIndex === getActiveDeckIdx()) {
+                    setDeckVolumeSafe(e.target, store.volume, { isUserMuted: store.isMuted });
                     e.target.setPlaybackRate?.(store.playbackRate || 1);
 
                     const active = store.currentTrack;
@@ -590,14 +262,14 @@ export default function PlayerEngine() {
                       }
                     }
                   } else {
-                    e.target.mute?.();
+                    // Keep standby deck unmuted at 0 volume on PC/Android so Chrome never pauses it on unMute!
+                    if (!IS_IOS_WEBKIT) e.target.unMute?.();
                     e.target.setVolume?.(0);
                   }
                 } catch {}
               },
               onStateChange: (e) => {
-                // Chỉ lắng nghe trạng thái từ Deck đang active để tránh Deck cũ vừa stop gây nhiễu
-                if (deckIndex !== activeDeckIdxRef.current) return;
+                if (deckIndex !== getActiveDeckIdx()) return;
 
                 const YTState = window.YT?.PlayerState;
                 if (!YTState) return;
@@ -615,24 +287,24 @@ export default function PlayerEngine() {
                   } catch {}
                 } else if (e.data === YTState.PAUSED) {
                   stallCountRef.current = 0;
-                  if (!isMixingRef.current) {
+                  if (!mixxxRef.current.isMixing()) {
                     store.setPlaying(false);
                     store.setBuffering(false);
                   }
                 } else if (e.data === YTState.BUFFERING) {
-                  if (!isMixingRef.current) store.setBuffering(true);
+                  if (!mixxxRef.current.isMixing()) store.setBuffering(true);
                 } else if (e.data === YTState.ENDED) {
                   stallCountRef.current = 0;
-                  if (!isMixingRef.current) {
+                  if (!mixxxRef.current.isMixing()) {
                     store.nextTrack(true);
                   }
                 }
               },
               onError: (e) => {
-                if (deckIndex !== activeDeckIdxRef.current) return;
+                if (deckIndex !== getActiveDeckIdx()) return;
                 const code = e.data;
                 stallCountRef.current = 0;
-                cancelDJMix(false);
+                mixxxRef.current.cancel(false);
                 const store = usePlayerStore.getState();
                 if (code === 153) {
                   store.reportPlaybackError(
@@ -662,7 +334,7 @@ export default function PlayerEngine() {
 
     return () => {
       mounted = false;
-      cancelDJMix(false);
+      mixxxRef.current?.cancel(false);
     };
   }, []);
 
@@ -673,7 +345,7 @@ export default function PlayerEngine() {
     stallCountRef.current = 0;
     recoveryStageRef.current = 0;
     lastGoodTimeRef.current = 0;
-    mixTriggeredForTrackRef.current = '';
+    mixxxRef.current.resetTriggerKey();
 
     if (currentTrack.videoId) {
       if (audioRef.current) {
@@ -681,14 +353,14 @@ export default function PlayerEngine() {
         audioRef.current.removeAttribute('src');
       }
       if (isActiveDeckReady() && loadedTrackKeyRef.current !== key) {
-        cancelDJMix(false);
-        cuedNextVideoIdRef.current = null;
+        mixxxRef.current.cancel(false);
+        mixxxRef.current.clearCued();
         loadedTrackKeyRef.current = key;
         const store = usePlayerStore.getState();
         const startSec = store.consumeResumeSeekTime();
         const activeDeck = getActiveDeck();
         try {
-          applyDeckVolume(activeDeck, store.volume, store.isMuted);
+          setDeckVolumeSafe(activeDeck, store.volume, { isUserMuted: store.isMuted });
           activeDeck.setPlaybackRate?.(store.playbackRate || 1);
           if (store.isPlaying) {
             activeDeck.loadVideoById({
@@ -706,7 +378,7 @@ export default function PlayerEngine() {
         } catch {}
       }
     } else if (currentTrack.streamUrl && audioRef.current) {
-      cancelDJMix(false);
+      mixxxRef.current.cancel(false);
       decksRef.current.forEach((p) => {
         try {
           p?.stopVideo?.();
@@ -746,10 +418,10 @@ export default function PlayerEngine() {
     }
   }, [currentTrack?.id, playTrigger]);
 
-  // Sync play/pause state (never interrupt an active DJ crossfade while playing!)
+  // Sync play/pause state (never interrupt an active Mixxx crossfade while playing!)
   useEffect(() => {
     if (!currentTrack) return;
-    if (isMixingRef.current && isPlaying) return;
+    if (mixxxRef.current.isMixing() && isPlaying) return;
 
     if (currentTrack.videoId && isActiveDeckReady()) {
       const activeDeck = getActiveDeck();
@@ -757,7 +429,7 @@ export default function PlayerEngine() {
         const state = activeDeck.getPlayerState?.();
         if (isPlaying && state !== 1) {
           const store = usePlayerStore.getState();
-          applyDeckVolume(activeDeck, store.volume, store.isMuted);
+          setDeckVolumeSafe(activeDeck, store.volume, { isUserMuted: store.isMuted });
           const resumeSec = store.consumeResumeSeekTime();
           if (resumeSec > 0 && (state === -1 || state === 5)) {
             activeDeck.loadVideoById({
@@ -770,7 +442,7 @@ export default function PlayerEngine() {
           }
         }
         if (!isPlaying) {
-          cancelDJMix(true);
+          mixxxRef.current.cancel(true);
           if (state === 1 || state === 3) {
             activeDeck.pauseVideo?.();
           }
@@ -789,8 +461,9 @@ export default function PlayerEngine() {
   // Sync volume & mute
   useEffect(() => {
     try {
-      if (!isMixingRef.current && isActiveDeckReady()) {
-        applyDeckVolume(getActiveDeck(), volume, isMuted);
+      if (!mixxxRef.current.isMixing() && isActiveDeckReady()) {
+        setDeckVolumeSafe(getActiveDeck(), volume, { isUserMuted: isMuted });
+        mixxxRef.current._emitTelemetry(0, null);
       }
       if (audioRef.current) {
         audioRef.current.volume = isMuted ? 0 : volume / 100;
@@ -812,7 +485,7 @@ export default function PlayerEngine() {
     } catch {}
   }, [playbackRate, currentTrack?.id]);
 
-  // Adaptive low-CPU progress polling + Auto DJ Mixxx Pre-Cue & Trigger + Turbo Anti-Freeze Watchdog
+  // Adaptive progress polling + Mixxx AutoDJ Pre-Cue & Trigger + Turbo Anti-Freeze Watchdog
   useEffect(() => {
     const intervalMs = afkMode ? 800 : isFullScreen ? 200 : 350;
     let tickCounter = 0;
@@ -831,7 +504,7 @@ export default function PlayerEngine() {
           const isVideoMismatch = Boolean(loadedVid && loadedVid !== active.videoId);
 
           if (isVideoMismatch) {
-            if (!isMixingRef.current) {
+            if (!mixxxRef.current.isMixing()) {
               stallCountRef.current += intervalMs;
               if (stallCountRef.current >= 3200) {
                 hardRecoverActiveTrack(0);
@@ -850,7 +523,10 @@ export default function PlayerEngine() {
             recoveryStageRef.current = 0;
             lastGoodTimeRef.current = cur;
             if (store.isBuffering) store.setBuffering(false);
-          } else if (!isMixingRef.current && (state === 3 || state === -1 || state === 5 || (state === 1 && !progressed))) {
+          } else if (
+            !mixxxRef.current.isMixing() &&
+            (state === 3 || state === -1 || state === 5 || (state === 1 && !progressed))
+          ) {
             stallCountRef.current += intervalMs;
             if (stallCountRef.current >= 2500 && recoveryStageRef.current < 1) {
               recoveryStageRef.current = 1;
@@ -878,7 +554,7 @@ export default function PlayerEngine() {
             useProgressStore.getState().setProgress(cur, dur);
           }
 
-          // Mixxx Auto DJ Dual-Deck Pre-Cue & Armed Trigger (bù 2s nạp đệm để 2 bài chồng âm lượng thật 100%)
+          // Mixxx AutoDJ FSM: Pre-Cue & Trigger
           const outroTrim = Math.max(0, Math.min(10, store.djOutroTrim || 0));
           const mixSec = Math.max(2, Math.min(12, store.djMixDuration || 6));
           const triggerPointSec = mixSec + outroTrim;
@@ -887,42 +563,28 @@ export default function PlayerEngine() {
           if (
             state === 1 &&
             store.djMixEnabled &&
-            !isMixingRef.current &&
+            !mixxxRef.current.isMixing() &&
             cur >= 3 &&
-            dur >= triggerPointSec + 8 &&
-            mixTriggeredForTrackRef.current !== trackTriggerKey
+            dur >= triggerPointSec + 6 &&
+            mixxxRef.current.triggeredTrackKey !== trackTriggerKey
           ) {
             const remaining = (dur - cur) / (store.playbackRate || 1);
             const nextInfo = store.peekNextTrack();
 
             if (nextInfo?.track?.videoId) {
-              const standbyIdx = 1 - activeDeckIdxRef.current;
-              const standby = decksRef.current[standbyIdx];
-
-              // 1. Nạp trước (cue) bài kế tiếp sớm 10 giây ở trạng thái tắt tiếng
-              if (
-                remaining <= triggerPointSec + 10 &&
-                cuedNextVideoIdRef.current !== nextInfo.track.videoId &&
-                deckReadyRef.current[standbyIdx] &&
-                standby
-              ) {
-                cuedNextVideoIdRef.current = nextInfo.track.videoId;
-                try {
-                  standby.mute?.();
-                  standby.setVolume?.(0);
-                  standby.cueVideoById?.({
-                    videoId: nextInfo.track.videoId,
-                    startSeconds: 0,
-                    suggestedQuality: 'small',
-                  });
-                } catch {}
+              // 1. Pre-cue standby deck 10s before outro
+              if (remaining <= triggerPointSec + 10) {
+                mixxxRef.current.preCueNext(nextInfo.track);
               }
 
-              // 2. Bắt đầu nạp đệm & hòa âm trước 2s so với mốc giao thoa để tiếng vào đúng nhịp không bị hụt
-              const armLeadSec = IS_IOS ? 0.2 : 2.0;
+              // 2. Arm & start Mixxx crossfade with 1.2s buffer lead so both songs truly overlap
+              const armLeadSec = IS_IOS_WEBKIT ? 0.2 : 1.2;
               if (remaining <= triggerPointSec + armLeadSec && remaining > 1.0) {
-                mixTriggeredForTrackRef.current = trackTriggerKey;
-                startDJCrossfade(nextInfo, mixSec, false);
+                mixxxRef.current.startTransition(nextInfo, {
+                  durationSecOverride: mixSec,
+                  isManualFadeNow: false,
+                  trackKey: trackTriggerKey,
+                });
               }
             }
           }
@@ -987,11 +649,14 @@ export default function PlayerEngine() {
         onEnded={() => usePlayerStore.getState().nextTrack(true)}
         onError={() => usePlayerStore.getState().reportPlaybackError('Không thể tải luồng âm thanh.', true)}
       />
-      {/* Dual-Deck in-viewport stacked YouTube IFrames (prevents Chrome/Edge offscreen throttling on Deck B!) */}
+      {/*
+        YouTube IFrame official minimum size (200x200) inside visible stacking layer (z-[1], opacity 0.01)
+        so Chromium/Edge/Android NEVER occlude or suspend Deck B during Dual-Deck Mixxx Crossfade!
+      */}
       <div
         aria-hidden="true"
-        className="fixed bottom-0 right-0 w-[200px] h-[112px] pointer-events-none -z-50"
-        style={{ opacity: 0.002 }}
+        className="fixed bottom-0 right-0 w-[200px] h-[200px] pointer-events-none z-[1] overflow-hidden"
+        style={{ opacity: 0.01 }}
       >
         <div id="aurora-yt-deck-a" className="absolute inset-0 w-full h-full" />
         <div id="aurora-yt-deck-b" className="absolute inset-0 w-full h-full" />
