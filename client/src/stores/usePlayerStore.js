@@ -17,7 +17,7 @@ export const AUTO_DJ_MODES = {
     enabled: true,
     duration: 6,
     curve: 'equal_power',
-    outroTrim: 0,
+    outroTrim: 2,
   },
   lounge: {
     id: 'lounge',
@@ -27,7 +27,7 @@ export const AUTO_DJ_MODES = {
     enabled: true,
     duration: 9,
     curve: 'equal_power',
-    outroTrim: 0,
+    outroTrim: 2,
   },
   club: {
     id: 'club',

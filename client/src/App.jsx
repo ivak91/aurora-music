@@ -174,7 +174,7 @@ export default function App() {
       {afkMode ? (
         <AfkMinimalPlayer />
       ) : (
-        <div className="min-h-[100dvh] aurora-canvas text-[#F4F5F8] flex selection:bg-violet-500/30 selection:text-white">
+        <div className="min-h-screen aurora-canvas text-[#F4F5F8] flex selection:bg-violet-500/30 selection:text-white">
           {/* Lightweight ambient backdrop (heavy animated orbs only run in Ultra mode) */}
           <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
             {perfMode === 'ultra' && (
@@ -245,7 +245,7 @@ export default function App() {
 
             <div className="pt-3 border-t border-white/[0.06] px-2">
               <div className="text-[11px] text-[#6E7285] flex items-center justify-between">
-                <span>Aurora v4.15</span>
+                <span>Aurora v4.11</span>
                 <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   24/7
@@ -255,7 +255,7 @@ export default function App() {
           </aside>
 
           {/* Main Content */}
-          <main className="relative z-10 flex-1 lg:pl-[268px] pb-48 lg:pb-32 px-4 sm:px-8 pt-5 sm:pt-6 max-w-7xl mx-auto w-full">
+          <main className="relative z-10 flex-1 lg:pl-[268px] pb-44 lg:pb-32 px-4 sm:px-8 pt-6 max-w-7xl mx-auto w-full">
             {detail ? (
               <DetailView
                 detail={detail}
@@ -287,7 +287,7 @@ export default function App() {
           </main>
 
           {/* Mobile Floating Liquid Glass Bottom Dock */}
-          <nav className="lg:hidden fixed bottom-2.5 left-3 right-3 min-h-[60px] safe-bottom-nav z-40 liquid-bar rounded-2xl flex items-center justify-around px-1">
+          <nav className="lg:hidden fixed bottom-2.5 left-3 right-3 h-[60px] z-40 liquid-bar rounded-2xl flex items-center justify-around px-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = !detail && activeTab === item.id;

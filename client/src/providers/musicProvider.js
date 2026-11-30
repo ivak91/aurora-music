@@ -212,7 +212,7 @@ class MusicProvider {
   async getAudiusHost() {
     if (this.audiusHost) return this.audiusHost;
     try {
-      const res = await fetch('https://api.audius.co');
+      const res = await this.fetchWithTimeout('https://api.audius.co', 4000);
       const json = await res.json();
       if (json?.data?.length) {
         this.audiusHost = json.data[0];
@@ -562,6 +562,7 @@ class MusicProvider {
       .replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.*$/i, '')
       .trim();
 
+    // Strip leading or trailing artist name separated by " - " (e.g. "Hngle - Không Buông" or "Không Buông - Hngle")
     if (cleanArtist && /\s[-–—]\s/.test(cleanTitle)) {
       const parts = cleanTitle.split(/\s[-–—]\s/).map((p) => p.trim()).filter(Boolean);
       const normArtist = normalizeSearchText(cleanArtist);
@@ -570,7 +571,9 @@ class MusicProvider {
           const np = normalizeSearchText(part);
           return !(np === normArtist || np.includes(normArtist) || normArtist.includes(np));
         });
-        if (nonArtistParts.length > 0) cleanTitle = nonArtistParts[0];
+        if (nonArtistParts.length > 0) {
+          cleanTitle = nonArtistParts[0];
+        }
       }
     }
 
@@ -603,10 +606,17 @@ class MusicProvider {
     if (!ta.length || !tb.length) return 0;
     const setB = new Set(tb);
     let hit = 0;
-    for (const w of ta) if (setB.has(w)) hit += 1;
+    for (const w of ta) {
+      if (setB.has(w)) hit += 1;
+    }
     return hit / Math.max(ta.length, tb.length);
   }
 
+  /**
+   * SponsorBlock API (Miễn phí, CORS *, tốc độ ~80ms):
+   * Tự phát hiện đoạn phim mở đầu (intro) & kết thúc không có nhạc của MV YouTube (category: music_offtopic)
+   * để tự động canh lời chuẩn mà không bị chạy trước khi vào nhạc.
+   */
   async getSponsorBlockMusicSegments(videoId, totalDuration = 0) {
     if (!videoId) return { introEndSec: 0, outroStartSec: 0, outroTrimSec: 0, hasSegments: false };
     const memKey = `sb_music:${videoId}`;
@@ -629,6 +639,7 @@ class MusicProvider {
           return empty;
         }
 
+        // Prioritize music_offtopic, then intro/outro
         let introEndSec = 0;
         let outroStartSec = 0;
         let outroTrimSec = 0;
@@ -638,13 +649,20 @@ class MusicProvider {
           if (!Array.isArray(seg?.segment) || seg.segment.length < 2) continue;
           const start = Number(seg.segment[0]) || 0;
           const end = Number(seg.segment[1]) || 0;
-          if (end - start < 3) continue;
-          if (start <= 5 && end >= 5 && (!dur || end < dur * 0.55) && end > introEndSec) {
-            introEndSec = end;
+          const len = end - start;
+          if (len < 3) continue;
+
+          // Opening non-music MV intro segment (starts near 0:00 and ends before middle of video)
+          if (start <= 5 && end >= 5 && (!dur || end < dur * 0.55)) {
+            if (end > introEndSec) introEndSec = end;
           }
-          if (dur > 30 && end >= dur - 6 && start > dur * 0.45 && (!outroStartSec || start < outroStartSec)) {
-            outroStartSec = start;
-            outroTrimSec = Math.max(0, dur - start);
+
+          // Closing non-music MV outro segment
+          if (dur > 30 && end >= dur - 6 && start > dur * 0.45) {
+            if (!outroStartSec || start < outroStartSec) {
+              outroStartSec = start;
+              outroTrimSec = Math.max(0, dur - start);
+            }
           }
         }
 
@@ -663,6 +681,10 @@ class MusicProvider {
     });
   }
 
+  /**
+   * SimpMusic Lyrics API: Tra cứu lời đồng bộ gắn trực tiếp theo YouTube videoId
+   * (khớp chính xác cả đoạn mở đầu MV của đúng video đang phát).
+   */
   async getSimpMusicVideoLyrics(videoId) {
     if (!videoId) return null;
     const memKey = `simpmusic_lrc:${videoId}`;
@@ -690,8 +712,9 @@ class MusicProvider {
           ? [json]
           : [];
 
+        // Pick highest-voted entry with syncedLyrics
         const sorted = items
-          .filter((it) => it && (it.syncedLyrics || it.plainLyrics))
+          .filter((it) => it && (it.syncedLyrics || it.richSyncLyrics || it.plainLyrics))
           .sort((a, b) => (Number(b.vote || b.votes || 0) - Number(a.vote || a.votes || 0)));
 
         const best = sorted.find((it) => it.syncedLyrics) || sorted[0];
@@ -763,8 +786,13 @@ class MusicProvider {
       const titleContained = Boolean(
         normTitle && tName && normTitle.length >= 4 && (tName.includes(normTitle) || normTitle.includes(tName))
       );
-      if (!titleExact && !titleContained && titleOverlap < 0.5) continue;
-      if (this.isVariantMismatchTitle(`${rawTrackName} ${item.albumName || ''}`, tempoVariant)) continue;
+      if (!titleExact && !titleContained && titleOverlap < 0.5) {
+        continue;
+      }
+
+      if (this.isVariantMismatchTitle(`${rawTrackName} ${item.albumName || ''}`, tempoVariant)) {
+        continue;
+      }
 
       let baseScore = 0;
       if (titleExact) baseScore += 320;
@@ -819,6 +847,7 @@ class MusicProvider {
             source: introShiftSec > 0 ? 'LRCLIB + SponsorBlock' : 'LRCLIB',
           });
         } else if (parsed.length >= 4 && baseScore > bestRawSyncedScore) {
+          // Keep best studio synced LRC even when MV has an unmapped cinematic intro -> enables 1-Tap Anchor
           const paceCheck = validateSyncedLyrics(parsed, { trackDuration: 0, lrcDuration: 0 });
           if (paceCheck.valid) {
             bestRawSyncedScore = baseScore;
@@ -835,7 +864,11 @@ class MusicProvider {
       const plainText = item.plainLyrics || extractPlainLyricsFromLrc(item.syncedLyrics);
       if (plainText && baseScore > bestPlainScore) {
         bestPlainScore = baseScore;
-        bestPlain = { plainLyrics: plainText, lrcDuration: itemDur || null, source: 'LRCLIB' };
+        bestPlain = {
+          plainLyrics: plainText,
+          lrcDuration: itemDur || null,
+          source: 'LRCLIB',
+        };
       }
     }
 
@@ -870,7 +903,10 @@ class MusicProvider {
       const { cleanTitle, cleanArtist } = this.cleanLyricsQuery(track.title, track.artist);
       const tempoVariant = this.detectTempoVariant(track.title);
 
-      const simpPromise = track.videoId ? this.getSimpMusicVideoLyrics(track.videoId) : Promise.resolve(null);
+      // Step 1: Fire SimpMusic Video-ID + SponsorBlock Intro Detector + LRCLIB Search ALL IN PARALLEL!
+      const simpPromise = track.videoId
+        ? this.getSimpMusicVideoLyrics(track.videoId)
+        : Promise.resolve(null);
       const sbPromise = track.videoId
         ? this.getSponsorBlockMusicSegments(track.videoId, targetDur)
         : Promise.resolve({ introEndSec: 0, outroStartSec: 0, outroTrimSec: 0, hasSegments: false });
@@ -886,7 +922,11 @@ class MusicProvider {
           .catch(() => [])
       );
 
-      const [simpRes, sbSegs, ...lrcLists] = await Promise.all([simpPromise, sbPromise, ...lrcSearchPromises]);
+      const [simpRes, sbSegs, ...lrcLists] = await Promise.all([
+        simpPromise,
+        sbPromise,
+        ...lrcSearchPromises,
+      ]);
 
       const introShiftSec = sbSegs?.introEndSec || 0;
       const outroTrimSec = sbSegs?.outroTrimSec || 0;
@@ -895,6 +935,7 @@ class MusicProvider {
           ? Math.max(20, Math.round(targetDur - introShiftSec - outroTrimSec))
           : targetDur;
 
+      // Also check LRCLIB exact /api/get using the TRUE music duration (after subtracting MV intro!)
       const collected = [];
       const seenIds = new Set();
       const pushLrc = (item) => {
@@ -905,8 +946,11 @@ class MusicProvider {
           collected.push(item);
         }
       };
-      for (const list of lrcLists) for (const item of list) pushLrc(item);
+      for (const list of lrcLists) {
+        for (const item of list) pushLrc(item);
+      }
 
+      // Priority 1: SimpMusic Video-ID Synced Lyrics (100% locked to this exact YouTube upload!)
       if (simpRes?.syncedLyrics) {
         const simpParsed = parseLrc(simpRes.syncedLyrics);
         const simpCheck = validateSyncedLyrics(simpParsed, {
@@ -950,6 +994,7 @@ class MusicProvider {
         }
       }
 
+      // Optional fast exact /api/get lookup if search didn't already include an exact-duration match
       if (cleanTitle && cleanArtist && effectiveMusicDur > 15 && tempoVariant === 'normal') {
         const hasClose = collected.some(
           (it) => it?.syncedLyrics && Math.abs((Number(it.duration) || 0) - effectiveMusicDur) <= 2
@@ -961,7 +1006,10 @@ class MusicProvider {
               artist_name: cleanArtist,
               duration: String(effectiveMusicDur),
             });
-            const res = await this.fetchWithTimeout(`https://lrclib.net/api/get?${exactParams.toString()}`, 3000);
+            const res = await this.fetchWithTimeout(
+              `https://lrclib.net/api/get?${exactParams.toString()}`,
+              3000
+            );
             if (res.ok) {
               const exact = await res.json();
               if (exact) pushLrc(exact);
@@ -970,6 +1018,7 @@ class MusicProvider {
         }
       }
 
+      // Priority 2: LRCLIB + SponsorBlock Intro-Anchored Synced Lyrics
       const { syncedList, bestRawSynced, bestPlain } = this.rankLrcCandidates(
         collected,
         cleanTitle,
@@ -997,6 +1046,7 @@ class MusicProvider {
         return found;
       }
 
+      // Priority 3: Backend /api/lyrics fallback (strictly validated)
       try {
         const params = new URLSearchParams({
           title: cleanTitle || track.title || '',
@@ -1057,6 +1107,8 @@ class MusicProvider {
         }
       } catch {}
 
+      // Priority 4: Unmapped MV intro (e.g. 5:07 MV vs 3:16 Studio LRC without SponsorBlock yet)
+      // Return clean static lyrics + keep rawSyncedLyrics ready for 1-Tap Live Anchor (never scrolls blindly!)
       if (bestRawSynced || bestPlain || simpRes?.plainLyrics) {
         const found = {
           found: true,

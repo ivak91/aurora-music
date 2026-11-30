@@ -106,6 +106,7 @@ export function parseLrc(lrcText) {
   const enhancedInlineRegex = /<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>/g;
   const offsetRegex = /^\[offset:\s*([+-]?\d+)\s*\]$/i;
 
+  // Read standard LRC [offset:+/-ms] tag safely (clamped to +/-15s to ignore corrupt tags)
   let offsetSec = 0;
   for (const rawLine of lines) {
     const m = rawLine.trim().match(offsetRegex);
@@ -143,25 +144,42 @@ export function parseLrc(lrcText) {
   return result.sort((a, b) => a.time - b.time);
 }
 
+/**
+ * Validates whether parsed LRC timestamps actually fit the playing audio.
+ * Prevents broken / speed-up / short-cut / wrong-intro LRC files from scrolling fast out of sync.
+ */
 export function validateSyncedLyrics(
   parsedLines,
-  { trackDuration = 0, lrcDuration = 0, tempoVariant = 'normal', videoLocked = false, introShiftSec = 0, outroTrimSec = 0 } = {}
+  {
+    trackDuration = 0,
+    lrcDuration = 0,
+    tempoVariant = 'normal',
+    videoLocked = false,
+    introShiftSec = 0,
+    outroTrimSec = 0,
+  } = {}
 ) {
   if (!Array.isArray(parsedLines) || parsedLines.length < 4) {
     return { valid: false, reason: 'too_few_lines' };
   }
+
   const firstTime = parsedLines[0].time;
   const lastTime = parsedLines[parsedLines.length - 1].time;
   const span = lastTime - firstTime;
 
+  // 1. Detect abnormally dense/fast-scrolling broken LRC (e.g., 1s per line or machine-generated junk)
   if (parsedLines.length >= 10) {
     const avgGap = span / (parsedLines.length - 1);
-    if (avgGap < 1.15) return { valid: false, reason: 'too_fast_pacing' };
+    if (avgGap < 1.15) {
+      return { valid: false, reason: 'too_fast_pacing' };
+    }
     let tinyGaps = 0;
     for (let i = 1; i < parsedLines.length; i++) {
       if (parsedLines[i].time - parsedLines[i - 1].time < 0.9) tinyGaps += 1;
     }
-    if (tinyGaps / (parsedLines.length - 1) > 0.55) return { valid: false, reason: 'compressed_timestamps' };
+    if (tinyGaps / (parsedLines.length - 1) > 0.55) {
+      return { valid: false, reason: 'compressed_timestamps' };
+    }
   }
 
   const realDur = Number(trackDuration) || 0;
@@ -171,16 +189,34 @@ export function validateSyncedLyrics(
   const effectiveMusicDur = Math.max(0, realDur - safeIntro - safeOutro);
 
   if (tempoVariant === 'normal' && realDur >= 40) {
+    // If lyrics are locked directly to this exact YouTube videoId (SimpMusic), only guard against impossible overflow
     if (videoLocked) {
-      if (lastTime > realDur + 12) return { valid: false, reason: 'overflow_duration' };
+      if (lastTime > realDur + 12) {
+        return { valid: false, reason: 'overflow_duration' };
+      }
       return { valid: true, reason: 'video_locked' };
     }
+
     const compareDur = effectiveMusicDur >= 40 ? effectiveMusicDur : realDur;
-    if (metaDur >= 40 && Math.abs(metaDur - compareDur) > 8) return { valid: false, reason: 'duration_mismatch' };
-    if (compareDur >= 60 && lastTime < compareDur * 0.72) return { valid: false, reason: 'mv_intro_mismatch' };
-    if (lastTime > compareDur + 6) return { valid: false, reason: 'overflow_duration' };
-    if (firstTime > compareDur * 0.55) return { valid: false, reason: 'invalid_start' };
+
+    // 2. Reject > 8s mismatch against effective music duration (catches MV cinematic intro/outro mismatches)
+    if (metaDur >= 40 && Math.abs(metaDur - compareDur) > 8) {
+      return { valid: false, reason: 'duration_mismatch' };
+    }
+    // 3. Catch missing-metadata studio LRC played on long MV (e.g. 3:16 LRC on 5:07 MV -> lastTime < 72% of video)
+    if (compareDur >= 60 && lastTime < compareDur * 0.72) {
+      return { valid: false, reason: 'mv_intro_mismatch' };
+    }
+    // 4. Reject LRC whose timestamps run past the actual music duration
+    if (lastTime > compareDur + 6) {
+      return { valid: false, reason: 'overflow_duration' };
+    }
+    // 5. Reject if singing supposedly only starts after 55% of the music
+    if (firstTime > compareDur * 0.55) {
+      return { valid: false, reason: 'invalid_start' };
+    }
   }
+
   return { valid: true, reason: 'ok' };
 }
 

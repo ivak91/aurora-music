@@ -431,7 +431,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
       : null;
 
   return (
-    <div className="fixed inset-0 h-[100dvh] z-50 bg-[#06070B] flex flex-col overflow-hidden select-none">
+    <div className="fixed inset-0 z-50 bg-[#06070B] flex flex-col overflow-hidden">
       {/* =========================================================
           ADAPTIVE BACKDROP LAYER (3 selectable modes: Vivid / Sharp / Minimal)
          ========================================================= */}
@@ -507,7 +507,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
       )}
 
       {/* Header */}
-      <div className="relative z-10 flex items-center justify-between px-3.5 sm:px-6 pt-3 sm:pt-5 pb-2 gap-2 flex-shrink-0">
+      <div className="relative z-10 flex items-center justify-between px-4 sm:px-6 pt-4 sm:pt-5 pb-2 gap-2">
         <button
           onClick={() => setFullScreen(false)}
           className="p-2.5 rounded-full liquid-btn-ghost"
@@ -580,7 +580,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
       )}
 
       {/* Main Content Area */}
-      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar px-4 sm:px-8 py-2.5 flex flex-col items-center justify-start sm:justify-center">
+      <div className="relative z-10 flex-1 overflow-y-auto no-scrollbar px-5 sm:px-8 py-3 flex flex-col items-center justify-center">
         {fullScreenTab === 'cover' && (
           <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             {/* LEFT / CENTER STAGE: Crisp HD Cover + Aura Halo + Vinyl + Spectrum Visualizer */}
@@ -1072,7 +1072,7 @@ export default function FullScreenPlayer({ onOpenArtist }) {
       </div>
 
       {/* Controls Footer */}
-      <div className="relative z-10 px-4 sm:px-6 pb-4 sm:pb-7 pt-1.5 safe-bottom-nav max-w-2xl w-full mx-auto flex-shrink-0">
+      <div className="relative z-10 px-5 sm:px-6 pb-6 sm:pb-7 pt-2 max-w-2xl w-full mx-auto">
         <div className="p-4 sm:p-5 rounded-3xl liquid-bar">
           <div className="flex items-center gap-3 text-xs text-[#B2B7CA] tabular-nums">
             <span className="w-10 text-right">{formatTime(currentTime)}</span>
