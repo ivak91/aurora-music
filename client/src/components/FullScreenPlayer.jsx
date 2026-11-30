@@ -101,6 +101,7 @@ function saveLyricSyncPref(trackKey, patch) {
 }
 
 const FullScreenProgressBar = React.memo(function FullScreenProgressBar({ seekTo }) {
+  const currentTime = useProgressStore((s) => s.currentTime);
   const duration = useProgressStore((s) => s.duration);
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
@@ -163,7 +164,6 @@ function FullScreenPlayerInner({ onOpenArtist }) {
   const playTrack = usePlayerStore((s) => s.playTrack);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
 
-  const currentTime = useProgressStore((s) => s.currentTime);
   const duration = useProgressStore((s) => s.duration);
   const isFav = useLibraryStore((s) => currentTrack && s.favorites.some((f) => f.id === currentTrack.id));
   const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);

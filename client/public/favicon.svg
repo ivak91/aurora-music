@@ -1,23 +1,32 @@
-<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg width="64" height="64" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="bg" x1="4" y1="2" x2="60" y2="62" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#272838"/>
-      <stop offset="55%" stop-color="#1A1B27"/>
-      <stop offset="100%" stop-color="#0E0F17"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1538"/>
+      <stop offset="100%" stop-color="#090814"/>
     </linearGradient>
-    <linearGradient id="leg" x1="16" y1="12" x2="48" y2="54" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F0ABFC"/>
-      <stop offset="50%" stop-color="#8B5CF6"/>
+    <linearGradient id="crest" x1="64" y1="20" x2="22" y2="79" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C4B5FD"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="upper" x1="48" y1="28" x2="64" y2="51" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9333EA"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="lower" x1="62" y1="56" x2="82" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B5CF6"/>
       <stop offset="100%" stop-color="#581C87"/>
     </linearGradient>
-    <linearGradient id="ribbon" x1="10" y1="48" x2="54" y2="16" gradientUnits="userSpaceOnUse">
+    <linearGradient id="ribbon" x1="16" y1="79" x2="83" y2="23" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#6D28D9"/>
       <stop offset="48%" stop-color="#C084FC"/>
-      <stop offset="80%" stop-color="#F5D0FE"/>
-      <stop offset="100%" stop-color="#A855F7"/>
+      <stop offset="85%" stop-color="#F5D0FE"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="url(#bg)"/>
-  <path d="M36 12C25 14 19 28 12 50H21C25 38 29 26 36 21L44 50H53L41 18C39.5 14 38 12 36 12Z" fill="url(#leg)"/>
-  <path d="M10 49C18 37 30 37 40 31C47 27 52 21 55 13C54 25 48 35 37 41C27 46 18 45 10 49Z" fill="url(#ribbon)"/>
+  <rect width="100" height="100" rx="22" fill="url(#bg)"/>
+  <path d="M18.15 80.16 C23.35 75.16 29.95 71.86 37.35 69.86 L33.15 80.16 Z" fill="#6D28D9"/>
+  <path d="M61.95 65.86 C65.95 63.06 69.75 59.86 72.75 56.46 L82.15 80.16 L68.35 80.16 Z" fill="url(#lower)"/>
+  <path d="M55.75 28.86 L63.55 45.26 C59.35 47.86 54.95 49.86 50.75 51.46 L48.15 43.86 C50.15 37.66 52.65 32.46 55.75 28.86 Z" fill="url(#upper)"/>
+  <path d="M21.65 78.66 C27.15 58.66 35.15 33.66 46.65 24.16 C52.65 19.16 60.15 18.86 65.15 21.46 C58.15 24.16 52.35 29.46 47.95 38.86 L35.95 65.66 C31.15 68.86 25.65 73.16 21.65 78.66 Z" fill="url(#crest)"/>
+  <path d="M16.65 78.86 C24.65 60.66 42.65 57.16 57.65 49.66 C68.95 44.06 77.35 35.16 83.35 23.16 C82.15 39.46 74.35 53.66 59.65 62.16 C44.95 70.66 28.65 69.66 16.65 78.86 Z" fill="url(#ribbon)"/>
 </svg>

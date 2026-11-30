@@ -23,6 +23,8 @@ import HdImage from './HdImage';
 const MobileMiniProgress = React.memo(function MobileMiniProgress() {
   const currentTime = useProgressStore((s) => s.currentTime);
   const duration = useProgressStore((s) => s.duration);
+  const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
   return (
     <div className="mt-2 h-1 w-full bg-white/10 rounded-full overflow-hidden">
       <div
@@ -81,8 +83,6 @@ export default function MiniPlayer() {
   const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
 
   if (!currentTrack) return null;
-
-  const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
     <>

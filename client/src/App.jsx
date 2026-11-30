@@ -64,9 +64,9 @@ export default function App() {
       if (type) el.type = type;
       el.href = href;
     };
-    upsertLink('icon', '/favicon-64.png', 'image/png');
-    upsertLink('shortcut icon', '/favicon.ico', 'image/x-icon');
-    upsertLink('apple-touch-icon', '/favicon-192.png');
+    upsertLink('icon', '/favicon-64.png?v=5', 'image/png');
+    upsertLink('shortcut icon', '/favicon.ico?v=5', 'image/x-icon');
+    upsertLink('apple-touch-icon', '/favicon-192.png?v=5');
   }, []);
 
   // Apply GPU performance mode immediately to <html data-perf="...">
@@ -219,8 +219,8 @@ export default function App() {
 
           {/* Desktop Floating Liquid Glass Sidebar */}
           <aside className="hidden lg:flex flex-col w-60 fixed top-3 bottom-3 left-3 rounded-3xl liquid-bar p-4 z-30">
-            <div className="px-2 pt-2 pb-5 flex justify-center border-b border-white/[0.06] mb-3">
-              <AuroraLogo size={54} showText centered />
+            <div className="px-2 pt-3 pb-5 flex justify-center border-b border-white/[0.06] mb-3">
+              <AuroraLogo centered />
             </div>
 
             <nav className="space-y-1.5 flex-1">
@@ -258,7 +258,7 @@ export default function App() {
 
             <div className="pt-3 border-t border-white/[0.06] px-2">
               <div className="text-[11px] text-[#6E7285] flex items-center justify-between">
-                <span>Aurora v4.11.4</span>
+                <span>Aurora v4.11.5</span>
                 <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   24/7
@@ -272,7 +272,7 @@ export default function App() {
             {/* Mobile Centered Brand Header */}
             <div className="lg:hidden grid grid-cols-[1fr_auto_1fr] items-center pb-4 mb-2 border-b border-white/[0.06]">
               <div />
-              <AuroraLogo size={40} showText centered />
+              <AuroraLogo centered compact />
               <div className="flex justify-end">
                 <button
                   onClick={() => setAfkMode(true)}
