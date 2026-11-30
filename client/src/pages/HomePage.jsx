@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Sparkles, Flame, Disc, Radio, Music2, RefreshCw } from 'lucide-react';
+import { History, MicVocal, Flame, Disc, Radio, Music2, RefreshCw } from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
@@ -8,13 +8,13 @@ import MediaCard from '../components/MediaCard';
 import HorizontalCarousel from '../components/HorizontalCarousel';
 import TrackRow from '../components/TrackRow';
 
-function SectionRow({ title, icon: Icon, children }) {
+function SectionRow({ title, icon: Icon, iconBoxClass = 'bg-violet-500/15 border-violet-400/25', iconClass = 'text-[#C4B5FD]', children }) {
   return (
     <section className="space-y-3.5 cv-auto">
       <div className="flex items-center gap-2.5">
         {Icon && (
-          <div className="w-7 h-7 rounded-xl bg-violet-500/15 border border-violet-400/20 flex items-center justify-center">
-            <Icon className="w-4 h-4 text-[#C4B5FD]" />
+          <div className={`w-8 h-8 rounded-xl border flex items-center justify-center shadow-inner ${iconBoxClass}`}>
+            <Icon className={`w-4 h-4 ${iconClass}`} />
           </div>
         )}
         <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">{title}</h2>
@@ -121,7 +121,7 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
       </div>
 
       {history.length > 0 && (
-        <SectionRow title="Nghe gần đây" icon={Sparkles}>
+        <SectionRow title="Nghe gần đây" icon={History} iconBoxClass="bg-sky-500/15 border-sky-400/30" iconClass="text-sky-300">
           {history.slice(0, 10).map((track) => (
             <MediaCard key={track.id} item={track} onClick={() => playTrack(track, history)} />
           ))}
@@ -159,7 +159,7 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
           )}
 
           {vn?.remixAndDj?.length > 0 && (
-            <SectionRow title="Remix & DJ Việt Nam (Vinahouse • TikTok Remix)" icon={Radio}>
+            <SectionRow title="Remix & DJ Việt Nam (Vinahouse • TikTok Remix)" icon={Radio} iconBoxClass="bg-cyan-500/15 border-cyan-400/30" iconClass="text-cyan-300">
               {vn.remixAndDj.map((track) => (
                 <MediaCard key={track.id} item={track} onClick={() => playTrack(track, vn.remixAndDj)} />
               ))}
@@ -167,7 +167,7 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
           )}
 
           {vn?.vietnameseMusic?.length > 0 && (
-            <SectionRow title="Nhạc Việt Nam (V-Pop • Rap Việt)" icon={Music2}>
+            <SectionRow title="Nhạc Việt Nam (V-Pop • Rap Việt)" icon={Music2} iconBoxClass="bg-violet-500/15 border-violet-400/30" iconClass="text-violet-300">
               {vn.vietnameseMusic.map((track) => (
                 <MediaCard key={track.id} item={track} onClick={() => playTrack(track, vn.vietnameseMusic)} />
               ))}
@@ -175,7 +175,7 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
           )}
 
           {vn?.vietnameseArtists?.length > 0 && (
-            <SectionRow title="Nghệ sĩ Việt Nam" icon={Sparkles}>
+            <SectionRow title="Nghệ sĩ Việt Nam" icon={MicVocal} iconBoxClass="bg-fuchsia-500/15 border-fuchsia-400/30" iconClass="text-fuchsia-300">
               {vn.vietnameseArtists.map((artist) => (
                 <MediaCard
                   key={artist.id}
@@ -188,7 +188,7 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
           )}
 
           {vn?.newAlbums?.length > 0 && (
-            <SectionRow title="Album mới & Nổi bật" icon={Disc}>
+            <SectionRow title="Album mới & Nổi bật" icon={Disc} iconBoxClass="bg-indigo-500/15 border-indigo-400/30" iconClass="text-indigo-300">
               {vn.newAlbums.map((album) => (
                 <MediaCard key={album.id} item={album} onClick={() => onOpenDetail('album', album.id, album)} />
               ))}
@@ -196,7 +196,7 @@ export default function HomePage({ onOpenDetail, onAddToPlaylist }) {
           )}
 
           {vn?.vietnamesePlaylists?.length > 0 && (
-            <SectionRow title="Playlist Việt Nam" icon={Music2}>
+            <SectionRow title="Playlist Việt Nam" icon={Music2} iconBoxClass="bg-emerald-500/15 border-emerald-400/30" iconClass="text-emerald-300">
               {vn.vietnamesePlaylists.map((pl) => (
                 <MediaCard key={pl.id} item={pl} onClick={() => onOpenDetail('playlist', pl.id, pl)} />
               ))}

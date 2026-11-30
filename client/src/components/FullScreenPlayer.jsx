@@ -13,7 +13,7 @@ import {
   Disc3,
   Trash2,
   RefreshCw,
-  Sparkles,
+  Palette,
   Image as ImageIcon,
   Moon,
   UserRound,
@@ -56,7 +56,7 @@ const SPECTRUM_BARS = [
 
 const BACKDROP_MODES = [
   { id: 'sharp', label: 'Nền rõ nét', icon: ImageIcon },
-  { id: 'vivid', label: 'Sống động', icon: Sparkles },
+  { id: 'vivid', label: 'Sống động', icon: Palette },
   { id: 'minimal', label: 'Tối sâu', icon: Moon },
 ];
 

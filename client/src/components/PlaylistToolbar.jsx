@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Search, Edit3, Check, X, Sparkles } from 'lucide-react';
+import { Search, Edit3, Check, X, CopyMinus } from 'lucide-react';
 
 export function PlaylistToolbar({
   playlist,
@@ -104,7 +104,7 @@ export function PlaylistToolbar({
                 : 'bg-white/[0.04] border-white/[0.08] text-[#7E8296] cursor-not-allowed'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <CopyMinus className="w-3.5 h-3.5" />
             <span>{duplicateCount > 0 ? `Lọc xóa ${duplicateCount} bài trùng` : 'Không có bài trùng'}</span>
           </button>
         </div>

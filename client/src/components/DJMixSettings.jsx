@@ -1,5 +1,5 @@
 import React from 'react';
-import { Disc3, Sparkles, SlidersHorizontal, FastForward } from 'lucide-react';
+import { Disc3, Sliders, SlidersHorizontal, FastForward } from 'lucide-react';
 import { AUTO_DJ_MODES, CROSSFADER_CURVES } from '../stores/usePlayerStore';
 
 const MODE_LIST = [
@@ -123,7 +123,7 @@ export function DJMixSettings({
       {/* 4 Preset Modes (Mixxx Auto DJ Styles) */}
       <div className="space-y-2">
         <div className="text-xs font-medium text-[#9CA1B4] flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-[#C4B5FD]" />
+          <Sliders className="w-3.5 h-3.5 text-[#C4B5FD]" />
           <span>Chế độ Auto DJ theo dòng nhạc</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -23,9 +23,11 @@ export default function HorizontalCarousel({ children, className = '' }) {
     if (ro) ro.observe(el);
     window.addEventListener('resize', updateScrollState);
 
-    const timer = setTimeout(updateScrollState, 150);
+    const t1 = setTimeout(updateScrollState, 120);
+    const t2 = setTimeout(updateScrollState, 500);
     return () => {
-      clearTimeout(timer);
+      clearTimeout(t1);
+      clearTimeout(t2);
       if (ro) ro.disconnect();
       window.removeEventListener('resize', updateScrollState);
     };
@@ -34,21 +36,21 @@ export default function HorizontalCarousel({ children, className = '' }) {
   const scrollByStep = (dir) => {
     const el = scrollerRef.current;
     if (!el) return;
-    const step = Math.max(240, Math.round(el.clientWidth * 0.78));
+    const step = Math.max(260, Math.round(el.clientWidth * 0.78));
     el.scrollBy({ left: dir * step, behavior: 'smooth' });
   };
 
   return (
-    <div className="relative group/carousel">
+    <div className="relative">
       {canLeft && (
         <button
           type="button"
           onClick={() => scrollByStep(-1)}
           aria-label="Cuộn sang trái"
           title="Cuộn sang trái"
-          className="hidden sm:flex items-center justify-center w-9 h-9 rounded-full liquid-bar border border-white/20 text-white hover:text-[#C4B5FD] hover:border-violet-400/50 hover:scale-105 active:scale-95 transition-all shadow-[0_8px_24px_rgba(0,0,0,0.65)] absolute left-1.5 top-1/2 -translate-y-1/2 z-20"
+          className="hidden sm:flex items-center justify-center w-10 h-10 rounded-full bg-[#131522]/95 hover:bg-violet-600 text-white border-2 border-violet-400/75 hover:border-white shadow-[0_8px_26px_rgba(0,0,0,0.85),0_0_18px_rgba(139,92,246,0.45)] hover:scale-110 active:scale-95 transition-all absolute left-2 top-[42%] -translate-y-1/2 z-30 backdrop-blur-md"
         >
-          <ChevronLeft className="w-5 h-5" />
+          <ChevronLeft className="w-6 h-6 stroke-[2.6]" />
         </button>
       )}
 
@@ -66,9 +68,9 @@ export default function HorizontalCarousel({ children, className = '' }) {
           onClick={() => scrollByStep(1)}
           aria-label="Cuộn sang phải"
           title="Cuộn sang phải"
-          className="hidden sm:flex items-center justify-center w-9 h-9 rounded-full liquid-bar border border-white/20 text-white hover:text-[#C4B5FD] hover:border-violet-400/50 hover:scale-105 active:scale-95 transition-all shadow-[0_8px_24px_rgba(0,0,0,0.65)] absolute right-1.5 top-1/2 -translate-y-1/2 z-20"
+          className="hidden sm:flex items-center justify-center w-10 h-10 rounded-full bg-[#131522]/95 hover:bg-violet-600 text-white border-2 border-violet-400/75 hover:border-white shadow-[0_8px_26px_rgba(0,0,0,0.85),0_0_18px_rgba(139,92,246,0.45)] hover:scale-110 active:scale-95 transition-all absolute right-2 top-[42%] -translate-y-1/2 z-30 backdrop-blur-md"
         >
-          <ChevronRight className="w-5 h-5" />
+          <ChevronRight className="w-6 h-6 stroke-[2.6]" />
         </button>
       )}
     </div>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Home, Search, Users, Library, Settings, Disc3, Leaf } from 'lucide-react';
+import { Home, Search, Users, Library, Settings, Leaf } from 'lucide-react';
+import AuroraLogo from './components/AuroraLogo';
 import { useLibraryStore } from './stores/useLibraryStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { musicProvider } from './providers/musicProvider';
@@ -200,14 +201,8 @@ export default function App() {
 
           {/* Desktop Floating Liquid Glass Sidebar */}
           <aside className="hidden lg:flex flex-col w-60 fixed top-3 bottom-3 left-3 rounded-3xl liquid-bar p-4 z-30">
-            <div className="flex items-center gap-3 px-2 pt-1 pb-6">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 via-indigo-500 to-blue-500 flex items-center justify-center shadow-[0_6px_20px_rgba(99,102,241,0.35)] border border-white/25">
-                <Disc3 className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <div className="font-extrabold text-base tracking-tight text-white leading-tight">Aurora Music</div>
-                <div className="text-[10px] font-medium text-[#8C90A4] tracking-wide">Liquid Glass</div>
-              </div>
+            <div className="px-2 pt-1 pb-6">
+              <AuroraLogo size={40} showText />
             </div>
 
             <nav className="space-y-1.5 flex-1">
@@ -245,7 +240,7 @@ export default function App() {
 
             <div className="pt-3 border-t border-white/[0.06] px-2">
               <div className="text-[11px] text-[#6E7285] flex items-center justify-between">
-                <span>Aurora v4.11.1</span>
+                <span>Aurora v4.11.2</span>
                 <span className="inline-flex items-center gap-1.5 text-emerald-400/90">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   24/7
@@ -255,7 +250,19 @@ export default function App() {
           </aside>
 
           {/* Main Content */}
-          <main className="relative z-10 flex-1 lg:pl-[268px] pb-44 lg:pb-32 px-4 sm:px-8 pt-6 max-w-7xl mx-auto w-full">
+          <main className="relative z-10 flex-1 lg:pl-[268px] pb-44 lg:pb-32 px-4 sm:px-8 pt-4 sm:pt-6 max-w-7xl mx-auto w-full">
+            {/* Mobile Brand Header */}
+            <div className="lg:hidden flex items-center justify-between pb-4 mb-2 border-b border-white/[0.06]">
+              <AuroraLogo size={34} showText />
+              <button
+                onClick={() => setAfkMode(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/12 border border-emerald-400/25 text-emerald-300 text-xs font-semibold"
+                title="Chế độ Treo máy"
+              >
+                <Leaf className="w-3.5 h-3.5" />
+                <span>Treo máy</span>
+              </button>
+            </div>
             {detail ? (
               <DetailView
                 detail={detail}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Users, Search as SearchIcon, X, Globe2, Sparkles, Heart, RefreshCw } from 'lucide-react';
+import { Users, Search as SearchIcon, X, Globe2, Crown, Heart, RefreshCw } from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import MediaCard from '../components/MediaCard';
@@ -261,8 +261,8 @@ export default function ArtistsPage({ onOpenDetail }) {
           {/* Curated Artists Grid */}
           <section className="space-y-4 cv-auto">
             <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-xl bg-blue-500/15 border border-blue-400/20 flex items-center justify-center">
-                <Sparkles className="w-4 h-4 text-[#93C5FD]" />
+              <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center">
+                <Crown className="w-4 h-4 text-amber-300" />
               </div>
               <h2 className="text-lg sm:text-xl font-bold text-white">{sectionLabel}</h2>
             </div>
