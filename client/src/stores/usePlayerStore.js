@@ -16,6 +16,14 @@ export function registerReloadHandler(fn) {
   registeredReloadHandler = typeof fn === 'function' ? fn : null;
 }
 
+}
+
+}
+
+}
+
+}
+
 const loadJson = (key) => {
   try {
     const raw = localStorage.getItem(key);
@@ -68,6 +76,10 @@ function getTrackKey(track) {
 }
 
 const savedSession = loadJson(SESSION_KEY);
+
+
+
+
 const initialQueue = Array.isArray(savedSession?.queue) ? savedSession.queue : [];
 const initialOriginalQueue =
   Array.isArray(savedSession?.originalQueue) && savedSession.originalQueue.length
@@ -108,6 +120,113 @@ export const usePlayerStore = create((set, get) => ({
   resumeSeekTime: typeof savedSession?.resumeTime === 'number' ? savedSession.resumeTime : 0,
   consecutiveErrors: 0,
   _lastAutoAdvanceAt: 0,
+
+
+    set((s) => ({
+        })),
+
+    isCrossfading = false,
+    progress = 0,
+    stage = null,
+    deckAVol = 0,
+    deckBVol = 0,
+    activeDeckIdx = 0,
+    deckATitle = '',
+    deckBTitle = '',
+    demoActive = false,
+  }) =>
+    set({
+                                                }),
+
+    if (!preset) return;
+    const prev = get();
+    const nextState =
+      modeId === 'off'
+        ? {
+                                                                                }
+        : {
+                                                                                };
+    set(nextState);
+    showToast(
+      modeId === 'off'
+      'success'
+    );
+  },
+
+  },
+
+    const next = Boolean(enabled);
+    const prev = get();
+    if (!next) {
+      return;
+    }
+    if (targetMode === 'custom') {
+      const nextState = {
+                                          };
+      set(nextState);
+    } else {
+    }
+  },
+
+    const clamped = Math.max(2, Math.min(12, Math.round(Number(seconds) || 6)));
+    const prev = get();
+    const nextState = {
+                                };
+    set(nextState);
+  },
+
+    const prev = get();
+    const nextState = {
+                                };
+    set(nextState);
+  },
+
+    const clamped = Math.max(0, Math.min(10, Math.round(Number(seconds) || 0)));
+    const prev = get();
+    const nextState = {
+                                };
+    set(nextState);
+  },
+
+    const prev = get();
+    const nextState = {
+                                };
+    set(nextState);
+  },
+
+    }
+  },
+
+    const nextInfo = get().peekNextTrack();
+    if (!nextInfo?.track) {
+      showToast('Không còn bài kế tiếp trong hàng đợi để mix.', 'info');
+      return;
+    }
+      if (ok) return;
+    }
+    get().nextTrack(false);
+  },
+
+    }
+  },
+
+  },
+
+    if (!nextTrack) return;
+    useProgressStore.getState().resetProgress();
+    set({
+      currentTrack: nextTrack,
+      currentIndex: nextIndex,
+      isPlaying: true,
+      isBuffering: false,
+      playerError: null,
+      slideDirection: 'next',
+      resumeSeekTime: 0,
+      consecutiveErrors: 0,
+    });
+    useLibraryStore.getState().addToHistory(nextTrack);
+    persistPlayerSession(get(), 0);
+  },
 
   consumeResumeSeekTime: () => {
     const val = get().resumeSeekTime || 0;

@@ -59,7 +59,7 @@ export default function SettingsPage() {
   const isWindowsDesktop = Boolean(window.auroraDesktop);
   const setAfkMode = usePlayerStore((s) => s.setAfkMode);
 
-  const appVersion = window.auroraDesktop?.appVersion || '4.11.9';
+  const appVersion = window.auroraDesktop?.appVersion || '4.11.10';
   const fileInputRef = React.useRef(null);
 
   const handleExportJson = () => {

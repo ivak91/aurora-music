@@ -1,12 +1,4 @@
 import React, { useEffect, useRef } from 'react';
-import {
-  persistPlayerSession,
-  registerReloadHandler,
-  registerSeekHandler,
-  usePlayerStore,
-} from '../stores/usePlayerStore';
-import { useProgressStore } from '../stores/useProgressStore';
-import { showToast } from '../stores/useToastStore';
 
 let ytApiPromise = null;
 function loadYouTubeIframeApi() {
@@ -41,7 +33,7 @@ function loadYouTubeIframeApi() {
   return ytApiPromise;
 }
 
-function applyPlayerVolume(player, vol, isMuted) {
+function applyYtVolume(player, vol, isMuted) {
   if (!player) return;
   try {
     const safeVol = Math.max(0, Math.min(100, Math.round(Number(vol) || 0)));
@@ -67,56 +59,94 @@ export default function PlayerEngine() {
   const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
   const sleepTimerEnd = usePlayerStore((s) => s.sleepTimerEnd);
 
-  const playerRef = useRef(null);
-  const playerReadyRef = useRef(false);
-  const audioRef = useRef(null);
+  const ytPlayerRef = useRef(null);
+  const ytReadyRef = useRef(false);
   const loadedTrackKeyRef = useRef('');
+  const loadAbortRef = useRef(null);
+
+  // Anti-Freeze Watchdog refs (for YouTube fallback mode)
   const stallCountRef = useRef(0);
   const recoveryStageRef = useRef(0);
   const lastProgressTimeRef = useRef(0);
   const lastGoodTimeRef = useRef(0);
 
-  const isPlayerReady = () => Boolean(playerReadyRef.current && playerRef.current);
+  const isYtReady = () => Boolean(ytReadyRef.current && ytPlayerRef.current);
+
+  const stopYouTubeCleanly = () => {
+    try {
+      if (isYtReady()) {
+        ytPlayerRef.current.pauseVideo?.();
+        ytPlayerRef.current.stopVideo?.();
+      }
+    } catch {}
+  };
+
+  /** Pre-loads & decodes the next track into Standby Deck silently in background */
+    if (!nextInfo?.track) return false;
+    const nextTrack = nextInfo.track;
+
+    }
+    const controller = new AbortController();
+
+    try {
+      const resolved = await resolveDirectAudioForTrack(nextTrack, { timeoutMs: 3800 });
+      if (controller.signal.aborted || !resolved?.url) return false;
+      if (!ctx) return false;
+      const decoded = await fetchAndDecodeAudioBuffer(resolved.url, ctx, {
+        signal: controller.signal,
+        timeoutMs: 14000,
+      });
+      if (controller.signal.aborted) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const hardRecoverActiveTrack = (resumeSeconds = null) => {
     const store = usePlayerStore.getState();
     const active = store.currentTrack;
     if (!active) return;
 
+    const targetSec = Math.max(
+      0,
+      typeof resumeSeconds === 'number' && Number.isFinite(resumeSeconds)
+        ? resumeSeconds
+        : lastGoodTimeRef.current || useProgressStore.getState().currentTime || 0
+    );
     stallCountRef.current = 0;
 
-    if (active.videoId && isPlayerReady()) {
-      const targetSec = Math.max(
-        0,
-        typeof resumeSeconds === 'number' && Number.isFinite(resumeSeconds)
-          ? resumeSeconds
-          : lastGoodTimeRef.current || useProgressStore.getState().currentTime || 0
-      );
+    if (active.videoId && isYtReady()) {
       loadedTrackKeyRef.current = `${active.id}:${store.playTrigger}`;
-      try {
-        applyPlayerVolume(playerRef.current, store.volume, store.isMuted);
-        playerRef.current.setPlaybackRate?.(store.playbackRate || 1);
-        playerRef.current.loadVideoById({
-          videoId: active.videoId,
-          startSeconds: targetSec,
-          suggestedQuality: 'small',
-        });
-      } catch {}
-    } else if (active.streamUrl && audioRef.current) {
-      const targetSec = audioRef.current.currentTime || 0;
-      audioRef.current.src = active.streamUrl;
-      audioRef.current.currentTime = targetSec;
-      audioRef.current.play().catch(() => {});
+      loadIntoYouTubeFallback(active, targetSec, true);
     }
   };
 
   useEffect(() => {
+    const onGesture = () => {
+    };
+    window.addEventListener('touchstart', onGesture, { passive: true });
+    window.addEventListener('pointerdown', onGesture, { passive: true });
+    window.addEventListener('keydown', onGesture, { passive: true });
+
+      const s = usePlayerStore.getState();
+      }
+    });
+
+    return () => {
+      window.removeEventListener('touchstart', onGesture);
+      window.removeEventListener('pointerdown', onGesture);
+      window.removeEventListener('keydown', onGesture);
+    };
+  }, []);
+
+  useEffect(() => {
     registerSeekHandler((sec) => {
+        return;
+      }
       try {
-        if (usePlayerStore.getState().currentTrack?.videoId && isPlayerReady()) {
-          playerRef.current.seekTo?.(sec, true);
-        } else if (audioRef.current) {
-          audioRef.current.currentTime = sec;
+        if (usePlayerStore.getState().currentTrack?.videoId && isYtReady()) {
+          ytPlayerRef.current.seekTo?.(sec, true);
         }
       } catch {}
     });
@@ -126,22 +156,75 @@ export default function PlayerEngine() {
       hardRecoverActiveTrack();
     });
 
+    });
+
+        const s = usePlayerStore.getState();
+        return;
+      }
+      stopYouTubeCleanly();
+      s.setPlaying(false);
+        volume: s.volume,
+        isMuted: s.isMuted,
+        playbackRate: 1,
+      });
+      if (started) {
+      }
+    });
+
+        try {
+        stopYouTubeCleanly();
+        const arrayBuf = await file.arrayBuffer();
+        const decoded = await new Promise((resolve, reject) => {
+          const p = ctx.decodeAudioData(arrayBuf.slice(0), resolve, reject);
+          if (p && typeof p.then === 'function') p.then(resolve, reject);
+        });
+        const cleanTitle = file.name.replace(/\.[^/.]+$/, '');
+        showToast(`Đã nạp "${cleanTitle}" vào Deck ${deckIdx === 0 ? 'A' : 'B'}`, 'success');
+      } catch {
+        showToast('Không thể giải mã tệp âm thanh này (hãy chọn file MP3, M4A hoặc WAV).', 'error');
+      }
+    });
+
+        const store = usePlayerStore.getState();
+        showToast(
+          'info'
+        );
+        return false;
+      }
+
+        showToast(`Đang nạp bài "${nextInfo.track.title}" vào Deck nhận...`, 'info');
+        if (!ready) {
+          showToast('Bài kế tiếp chưa có luồng Direct Audio, chuyển bài thường...', 'info');
+          return false;
+        }
+      }
+
+        durationSec: durSec,
+        isDemo: false,
+        commitNext: true,
+      });
+      if (started) {
+      }
+      return started;
+    });
+
     return () => {
       registerReloadHandler(null);
-    };
+                    };
   }, []);
 
+  // Initialize single YouTube IFrame Player once at root (24/7 unbreakable fallback)
   useEffect(() => {
     let mounted = true;
     loadYouTubeIframeApi()
       .then((YT) => {
-        if (!mounted || playerRef.current) return;
+        if (!mounted || ytPlayerRef.current) return;
         const validOrigin =
           window.location.origin.startsWith('http://') || window.location.origin.startsWith('https://')
             ? window.location.origin
             : undefined;
 
-        playerRef.current = new YT.Player('aurora-yt-player', {
+        ytPlayerRef.current = new YT.Player('aurora-yt-player', {
           width: '200',
           height: '200',
           playerVars: {
@@ -155,7 +238,7 @@ export default function PlayerEngine() {
           },
           events: {
             onReady: (e) => {
-              playerReadyRef.current = true;
+              ytReadyRef.current = true;
               try {
                 const iframe = e.target.getIframe?.();
                 if (iframe) {
@@ -163,19 +246,13 @@ export default function PlayerEngine() {
                   iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
                 }
                 const store = usePlayerStore.getState();
-                applyPlayerVolume(e.target, store.volume, store.isMuted);
+                applyYtVolume(e.target, store.volume, store.isMuted);
                 e.target.setPlaybackRate?.(store.playbackRate || 1);
 
                 const active = store.currentTrack;
-                if (active?.videoId) {
                   const startSec = store.resumeSeekTime || 0;
                   loadedTrackKeyRef.current = `${active.id}:${store.playTrigger}`;
                   if (store.isPlaying) {
-                    e.target.loadVideoById({
-                      videoId: active.videoId,
-                      startSeconds: startSec,
-                      suggestedQuality: 'small',
-                    });
                     store.consumeResumeSeekTime();
                   } else {
                     e.target.cueVideoById({
@@ -245,6 +322,7 @@ export default function PlayerEngine() {
     };
   }, []);
 
+  // Load track when currentTrack or playTrigger changes
   useEffect(() => {
     if (!currentTrack) return;
     const key = `${currentTrack.id}:${playTrigger}`;
@@ -252,48 +330,13 @@ export default function PlayerEngine() {
     recoveryStageRef.current = 0;
     lastGoodTimeRef.current = 0;
 
-    if (currentTrack.videoId) {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current.removeAttribute('src');
-      }
-      if (isPlayerReady() && loadedTrackKeyRef.current !== key) {
-        loadedTrackKeyRef.current = key;
-        const store = usePlayerStore.getState();
-        const startSec = store.consumeResumeSeekTime();
-        try {
-          applyPlayerVolume(playerRef.current, store.volume, store.isMuted);
-          playerRef.current.setPlaybackRate?.(store.playbackRate || 1);
-          if (store.isPlaying) {
-            playerRef.current.loadVideoById({
-              videoId: currentTrack.videoId,
-              startSeconds: startSec,
-              suggestedQuality: 'small',
-            });
-          } else {
-            playerRef.current.cueVideoById({
-              videoId: currentTrack.videoId,
-              startSeconds: startSec,
-              suggestedQuality: 'small',
-            });
-          }
-        } catch {}
-      }
-    } else if (currentTrack.streamUrl && audioRef.current) {
-      try {
-        playerRef.current?.stopVideo?.();
-      } catch {}
-      if (loadedTrackKeyRef.current !== key) {
-        loadedTrackKeyRef.current = key;
-        const startSec = usePlayerStore.getState().consumeResumeSeekTime();
-        audioRef.current.src = currentTrack.streamUrl;
-        audioRef.current.playbackRate = usePlayerStore.getState().playbackRate || 1;
-        if (startSec > 0) {
-          audioRef.current.currentTime = startSec;
-        }
-        if (usePlayerStore.getState().isPlaying) {
-          audioRef.current.play().catch(() => {});
-        }
+    if (loadedTrackKeyRef.current !== key) {
+      loadedTrackKeyRef.current = key;
+      const store = usePlayerStore.getState();
+      const startSec = store.consumeResumeSeekTime();
+      if (store.isPlaying) {
+      } else if (currentTrack.videoId && isYtReady()) {
+        loadIntoYouTubeFallback(currentTrack, startSec, false);
       }
     }
 
@@ -319,58 +362,58 @@ export default function PlayerEngine() {
 
   useEffect(() => {
     if (!currentTrack) return;
-    if (currentTrack.videoId && isPlayerReady()) {
+
+      if (isPlaying) {
+      } else {
+      }
+      return;
+    }
+
+      const store = usePlayerStore.getState();
+      const ytState = isYtReady() ? ytPlayerRef.current.getPlayerState?.() : -1;
+      if (ytState === -1 || ytState === 5) {
+        const startSec = store.consumeResumeSeekTime();
+        const key = `${currentTrack.id}:${store.playTrigger}`;
+        loadedTrackKeyRef.current = key;
+        return;
+      }
+    }
+
+    if (currentTrack.videoId && isYtReady()) {
       try {
-        const state = playerRef.current.getPlayerState?.();
+        const state = ytPlayerRef.current.getPlayerState?.();
         if (isPlaying && state !== 1) {
           const store = usePlayerStore.getState();
-          applyPlayerVolume(playerRef.current, store.volume, store.isMuted);
+          applyYtVolume(ytPlayerRef.current, store.volume, store.isMuted);
           const resumeSec = store.consumeResumeSeekTime();
           if (resumeSec > 0 && (state === -1 || state === 5)) {
-            playerRef.current.loadVideoById({
+            ytPlayerRef.current.loadVideoById({
               videoId: currentTrack.videoId,
               startSeconds: resumeSec,
               suggestedQuality: 'small',
             });
           } else {
-            playerRef.current.playVideo?.();
+            ytPlayerRef.current.playVideo?.();
           }
         }
         if (!isPlaying && (state === 1 || state === 3)) {
-          playerRef.current.pauseVideo?.();
+          ytPlayerRef.current.pauseVideo?.();
         }
       } catch {}
-    } else if (audioRef.current && currentTrack.streamUrl) {
-      if (isPlaying) {
-        if (!audioRef.current.src) audioRef.current.src = currentTrack.streamUrl;
-        audioRef.current.play().catch(() => {});
-      } else {
-        audioRef.current.pause();
-      }
     }
   }, [isPlaying, currentTrack?.id]);
 
+  // Sync Master Volume, Mute, PlaybackRate, Curve & Bass Swap
   useEffect(() => {
+      volume,
+      isMuted,
+      playbackRate: playbackRate || 1,
+    });
     try {
-      if (isPlayerReady()) {
-        applyPlayerVolume(playerRef.current, volume, isMuted);
-      }
-      if (audioRef.current) {
-        audioRef.current.volume = isMuted ? 0 : volume / 100;
+        applyYtVolume(ytPlayerRef.current, volume, isMuted);
+        ytPlayerRef.current.setPlaybackRate?.(playbackRate || 1);
       }
     } catch {}
-  }, [volume, isMuted]);
-
-  useEffect(() => {
-    try {
-      if (isPlayerReady()) {
-        playerRef.current.setPlaybackRate?.(playbackRate || 1);
-      }
-      if (audioRef.current) {
-        audioRef.current.playbackRate = playbackRate || 1;
-      }
-    } catch {}
-  }, [playbackRate, currentTrack?.id]);
 
   useEffect(() => {
     const intervalMs = afkMode ? 800 : isFullScreen ? 200 : 350;
@@ -384,8 +427,45 @@ export default function PlayerEngine() {
       tickCounter += 1;
 
       try {
-        if (active.videoId && isPlayerReady()) {
-          const loadedVid = playerRef.current.getVideoData?.()?.video_id;
+        // --- BRANCH 1: TRUE WEB AUDIO MIXXX MODE (iOS Safari + Android + PC) ---
+
+          if (!document.hidden && dur > 0) {
+            useProgressStore.getState().setProgress(cur, dur);
+          }
+
+          const triggerPointSec = mixSec + outroTrim;
+          const trackTriggerKey = `${active.id}:${store.currentIndex}`;
+
+          if (
+            dur >= triggerPointSec + 6 &&
+          ) {
+            const remaining = (dur - cur) / (store.playbackRate || 1);
+            const nextInfo = store.peekNextTrack();
+
+            if (nextInfo?.track) {
+              // 1. Pre-load & decode next track 18 seconds before crossfade starts
+              if (remaining <= triggerPointSec + 18) {
+              }
+              if (
+                remaining <= triggerPointSec &&
+                remaining > 0.6 &&
+              ) {
+                  durationSec: mixSec,
+                  isDemo: false,
+                  commitNext: true,
+                });
+              }
+            }
+          }
+
+          if (tickCounter % Math.max(1, Math.round(5000 / intervalMs)) === 0) {
+            persistPlayerSession(store, cur);
+          }
+          return;
+        }
+
+        // --- BRANCH 2: YOUTUBE IFRAME 24/7 FALLBACK ---
+          const loadedVid = ytPlayerRef.current.getVideoData?.()?.video_id;
           const isVideoMismatch = Boolean(loadedVid && loadedVid !== active.videoId);
 
           if (isVideoMismatch) {
@@ -396,9 +476,9 @@ export default function PlayerEngine() {
             return;
           }
 
-          const cur = playerRef.current.getCurrentTime?.() || 0;
-          const dur = playerRef.current.getDuration?.() || active.durationSeconds || 0;
-          const state = playerRef.current.getPlayerState?.();
+          const cur = ytPlayerRef.current.getCurrentTime?.() || 0;
+          const dur = ytPlayerRef.current.getDuration?.() || active.durationSeconds || 0;
+          const state = ytPlayerRef.current.getPlayerState?.();
           const progressed = Math.abs(cur - lastProgressTimeRef.current) >= 0.03;
 
           if (state === 1 && progressed) {
@@ -410,7 +490,7 @@ export default function PlayerEngine() {
             stallCountRef.current += intervalMs;
             if (stallCountRef.current >= 2500 && recoveryStageRef.current < 1) {
               recoveryStageRef.current = 1;
-              playerRef.current.playVideo?.();
+              ytPlayerRef.current.playVideo?.();
             } else if (stallCountRef.current >= 5000 && recoveryStageRef.current < 2) {
               recoveryStageRef.current = 2;
               hardRecoverActiveTrack(lastGoodTimeRef.current || cur);
@@ -437,15 +517,6 @@ export default function PlayerEngine() {
           if (tickCounter % Math.max(1, Math.round(5000 / intervalMs)) === 0) {
             persistPlayerSession(store, cur);
           }
-        } else if (audioRef.current) {
-          const cur = audioRef.current.currentTime || 0;
-          const dur = audioRef.current.duration || active.durationSeconds || 0;
-          if (!document.hidden) {
-            useProgressStore.getState().setProgress(cur, dur);
-          }
-          if (tickCounter % Math.max(1, Math.round(5000 / intervalMs)) === 0) {
-            persistPlayerSession(store, cur);
-          }
         }
       } catch {}
     };
@@ -467,6 +538,7 @@ export default function PlayerEngine() {
     };
   }, [afkMode, isFullScreen]);
 
+  // Sleep Timer watcher
   useEffect(() => {
     if (sleepTimerMode !== 'time' || !sleepTimerEnd) return;
     const timer = setInterval(() => {
@@ -480,26 +552,12 @@ export default function PlayerEngine() {
   }, [sleepTimerMode, sleepTimerEnd]);
 
   return (
-    <>
-      <audio
-        ref={audioRef}
-        onPlaying={() => {
-          stallCountRef.current = 0;
-          usePlayerStore.getState().resetConsecutiveErrors();
-          usePlayerStore.getState().setPlaying(true);
-          usePlayerStore.getState().setBuffering(false);
-        }}
-        onPause={() => usePlayerStore.getState().setPlaying(false)}
-        onEnded={() => usePlayerStore.getState().nextTrack(true)}
-        onError={() => usePlayerStore.getState().reportPlaybackError('Không thể tải luồng âm thanh.', true)}
-      />
-      <div
-        aria-hidden="true"
-        className="fixed bottom-0 right-0 w-[200px] h-[200px] pointer-events-none z-[1] overflow-hidden"
-        style={{ opacity: 0.01 }}
-      >
-        <div id="aurora-yt-player" className="w-full h-full" />
-      </div>
-    </>
+    <div
+      aria-hidden="true"
+      className="fixed bottom-0 right-0 w-[200px] h-[200px] pointer-events-none z-[1] overflow-hidden"
+      style={{ opacity: 0.01 }}
+    >
+      <div id="aurora-yt-player" className="w-full h-full" />
+    </div>
   );
 }
