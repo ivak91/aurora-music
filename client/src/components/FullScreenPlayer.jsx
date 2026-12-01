@@ -10,6 +10,7 @@ import {
   Repeat,
   Mic2,
   ListMusic,
+  Disc3,
   Trash2,
   RefreshCw,
   Palette,
@@ -18,6 +19,7 @@ import {
   UserRound,
   Leaf,
   Gauge,
+  FastForward,
   Crosshair,
   RotateCcw,
   Layers,
@@ -159,7 +161,6 @@ function FullScreenPlayerInner({ onOpenArtist }) {
   const sleepTimerMode = usePlayerStore((s) => s.sleepTimerMode);
   const sleepTimerLabel = usePlayerStore((s) => s.sleepTimerLabel);
   const openSleepTimerModal = usePlayerStore((s) => s.openSleepTimerModal);
-  const isCrossfading = usePlayerStore((s) => s.isCrossfading);
 
   const duration = useProgressStore((s) => s.duration);
   const isFav = useLibraryStore((s) => currentTrack && s.favorites.some((f) => f.id === currentTrack.id));
@@ -1102,8 +1103,6 @@ function FullScreenPlayerInner({ onOpenArtist }) {
       {/* Controls Footer */}
       <div className="relative z-10 px-3.5 sm:px-6 pb-4 sm:pb-7 pt-1.5 safe-bottom max-w-2xl w-full mx-auto flex-shrink-0">
         <div className="p-4 sm:p-5 rounded-3xl liquid-bar">
-          )}
-
           <FullScreenProgressBar seekTo={seekTo} />
 
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 px-0.5 text-[11px]">
@@ -1132,25 +1131,6 @@ function FullScreenPlayerInner({ onOpenArtist }) {
                 <Timer className="w-3.5 h-3.5" />
                 <span className="font-medium">
                   {sleepTimerMode ? sleepTimerLabel || 'Hẹn giờ' : 'Hẹn giờ'}
-                </span>
-              </button>
-            </div>
-            <div className="flex items-center gap-1.5">
-                <button
-                  disabled={isCrossfading}
-                  className="px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition-colors bg-white/[0.08] hover:bg-violet-500/25 text-[#E4E6EE] hover:text-white border border-white/10 disabled:opacity-50"
-                >
-                  <FastForward className="w-3 h-3 text-[#C4B5FD]" />
-                </button>
-              )}
-              <button
-                className={`px-2.5 py-1 rounded-full inline-flex items-center gap-1 transition-colors ${
-                    ? 'bg-violet-500/25 text-[#C4B5FD] border border-violet-400/40'
-                    : 'text-[#9CA1B4] hover:text-white hover:bg-white/[0.08]'
-                }`}
-              >
-                <Disc3 className={`w-3.5 h-3.5 ${isCrossfading ? 'animate-spin' : ''}`} />
-                <span className="font-medium">
                 </span>
               </button>
             </div>
