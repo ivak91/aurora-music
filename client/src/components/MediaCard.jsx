@@ -35,7 +35,7 @@ function MediaCard({ item, onClick, isArtist = false, fullWidth = false }) {
         {item.title || item.name}
       </div>
       <div className={`text-xs text-[#8E93A8] truncate mt-0.5 ${isArtist ? 'text-center' : ''}`}>
-        {item.artist || item.author || item.category || item.subscribers || item.year || (isArtist ? 'Nghệ sĩ' : '')}
+        {item.artist || item.author || item.category || item.year || (isArtist ? 'Nghệ sĩ' : '')}
       </div>
     </button>
   );

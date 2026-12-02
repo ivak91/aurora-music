@@ -411,7 +411,7 @@ class MusicProvider {
             artists.push({
               id: `audius_artist_${u.id}`,
               name: u.name || u.handle || 'Artist',
-              subscribers: `${(u.follower_count || 0).toLocaleString()} followers`,
+              subscribers: '',
               category: 'Audius Global',
               thumbnail:
                 u.profile_picture?.['1000x1000'] ||
@@ -460,7 +460,7 @@ class MusicProvider {
           return (json?.data || []).map((u) => ({
             id: `audius_artist_${u.id}`,
             name: u.name || u.handle || 'Artist',
-            subscribers: `${(u.follower_count || 0).toLocaleString()} followers`,
+            subscribers: '',
             thumbnail:
               u.profile_picture?.['1000x1000'] ||
               u.profile_picture?.['480x480'] ||
@@ -577,7 +577,7 @@ class MusicProvider {
         id,
         name: u.name || u.handle || 'Artist',
         description: u.bio || '',
-        subscribers: `${(u.follower_count || 0).toLocaleString()} followers`,
+        subscribers: '',
         thumbnail:
           u.profile_picture?.['1000x1000'] ||
           u.profile_picture?.['480x480'] ||
@@ -606,7 +606,7 @@ class MusicProvider {
                 id,
                 name: fallbackName,
                 description: 'Danh sách bài hát nổi bật (tải tự động qua tìm kiếm)',
-                subscribers: meta?.subscribers || '',
+                subscribers: '',
                 thumbnail: meta?.thumbnail || songs[0]?.thumbnail || '',
                 songs,
                 albums: [],

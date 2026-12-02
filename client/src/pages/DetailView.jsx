@@ -195,10 +195,14 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
               <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
                 {viewData.title || viewData.name}
               </h1>
-              <p className="text-xs text-[#B2B7CA] line-clamp-2">
-                {viewData.artist || viewData.author || viewData.subscribers || viewData.description || `${tracks.length} bài hát`}
-                {viewData.year ? ` • ${viewData.year}` : ''}
-              </p>
+              {(detail.type !== 'artist' || viewData.description) && (
+                <p className="text-xs text-[#B2B7CA] line-clamp-2">
+                  {detail.type === 'artist'
+                    ? viewData.description
+                    : viewData.artist || viewData.author || viewData.description || `${tracks.length} bài hát`}
+                  {viewData.year ? ` • ${viewData.year}` : ''}
+                </p>
+              )}
 
               <div className="pt-2 flex flex-wrap justify-center sm:justify-start gap-2.5">
                 {tracks.length > 0 && (
