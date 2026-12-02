@@ -195,9 +195,345 @@ def dedupe_by_id(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return result
 
 
+
+# === AURORA INNERTUBE FALLBACK v4.11.11 ===
+import json as _yt_json
+import re as _yt_re
+import urllib.request as _yt_ureq
+
+
+def _yt_txt(obj) -> str:
+    if not obj:
+        return ""
+    if isinstance(obj, str):
+        return obj.strip()
+    if isinstance(obj, dict):
+        if isinstance(obj.get("simpleText"), str):
+            return obj["simpleText"].strip()
+        if isinstance(obj.get("content"), str):
+            return obj["content"].strip()
+        runs = obj.get("runs")
+        if isinstance(runs, list):
+            return "".join(str(r.get("text", "")) for r in runs if isinstance(r, dict)).strip()
+    return ""
+
+
+def _yt_dur_sec(t: str) -> int:
+    if not t or ":" not in t:
+        return 0
+    val = 0
+    for p in t.strip().split(":"):
+        if p.isdigit():
+            val = val * 60 + int(p)
+    return val
+
+
+def _yt_post(ep: str, body: Dict[str, Any], timeout: float = 10.0) -> Dict[str, Any]:
+    url = f"https://www.youtube.com/youtubei/v1/{ep}?prettyPrint=false"
+    hdrs = {
+        "Content-Type": "application/json",
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Origin": "https://www.youtube.com",
+        "Referer": "https://www.youtube.com/",
+    }
+    try:
+        if "httpx" in globals():
+            with httpx.Client(timeout=timeout, follow_redirects=True) as c:
+                r = c.post(url, json=body, headers=hdrs)
+                if r.status_code == 200:
+                    return r.json()
+        else:
+            req = _yt_ureq.Request(
+                url,
+                data=_yt_json.dumps(body).encode("utf-8"),
+                headers=hdrs,
+                method="POST",
+            )
+            with _yt_ureq.urlopen(req, timeout=timeout) as r:
+                return _yt_json.loads(r.read().decode("utf-8", "ignore"))
+    except Exception:
+        pass
+    return {}
+
+
+def _yt_walk(node: Any, keys: tuple, out: List[tuple], cap: int = 80):
+    if len(out) >= cap:
+        return
+    if isinstance(node, dict):
+        for k in keys:
+            if k in node and isinstance(node[k], dict):
+                out.append((k, node[k]))
+                if len(out) >= cap:
+                    return
+        for v in node.values():
+            if isinstance(v, (dict, list)):
+                _yt_walk(v, keys, out, cap)
+    elif isinstance(node, list):
+        for it in node:
+            if isinstance(it, (dict, list)):
+                _yt_walk(it, keys, out, cap)
+
+
+def _yt_vr_to_entry(v: Dict[str, Any], rtype: str = "song") -> Optional[Dict[str, Any]]:
+    vid = v.get("videoId")
+    if not isinstance(vid, str) or len(vid) != 11:
+        return None
+    title = _yt_txt(v.get("title"))
+    if not title:
+        return None
+    dur = _yt_txt(v.get("lengthText"))
+    if not dur:
+        for ov in (v.get("thumbnailOverlays") or []):
+            if isinstance(ov, dict) and "thumbnailOverlayTimeStatusRenderer" in ov:
+                dur = _yt_txt(ov["thumbnailOverlayTimeStatusRenderer"].get("text"))
+                if dur:
+                    break
+    sec = _yt_dur_sec(dur)
+    if not dur or (sec and (sec < 25 or sec > 10800)):
+        return None
+    runs = (
+        (v.get("ownerText") or {}).get("runs")
+        or (v.get("longBylineText") or {}).get("runs")
+        or (v.get("shortBylineText") or {}).get("runs")
+        or []
+    )
+    aname, aid = "", None
+    if runs and isinstance(runs[0], dict):
+        aname = str(runs[0].get("text", "")).strip()
+        aid = ((runs[0].get("navigationEndpoint") or {}).get("browseEndpoint") or {}).get("browseId")
+    aname = aname or _yt_txt(v.get("ownerText") or v.get("shortBylineText")) or "YouTube Music"
+    aname = _yt_re.sub(r"\s*-\s*Topic$", "", aname, flags=_yt_re.I).strip() or aname
+    thumbs = (v.get("thumbnail") or {}).get("thumbnails") or [
+        {"url": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg", "width": 480, "height": 360}
+    ]
+    return {
+        "videoId": vid,
+        "title": title,
+        "artists": [{"name": aname, "id": aid}],
+        "thumbnails": thumbs,
+        "duration": dur,
+        "duration_seconds": sec,
+        "resultType": rtype,
+    }
+
+
+def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -> List[Dict[str, Any]]:
+    q = (query or "").strip()
+    if not q:
+        return []
+    pmap = {
+        "songs": "EgIQAQ%3D%3D",
+        "videos": "EgIQAQ%3D%3D",
+        "playlists": "EgIQAw%3D%3D",
+        "albums": "EgIQAw%3D%3D",
+        "artists": "EgIQAg%3D%3D",
+    }
+    if filter_type == "albums" and "album" not in q.lower():
+        q = f"{q} full album"
+    gl = DEFAULT_COUNTRY if "DEFAULT_COUNTRY" in globals() else "VN"
+    body: Dict[str, Any] = {
+        "context": {
+            "client": {
+                "clientName": "WEB",
+                "clientVersion": "2.20250501.00.00",
+                "hl": "vi",
+                "gl": gl,
+            }
+        },
+        "query": q,
+    }
+    if filter_type in pmap:
+        body["params"] = pmap[filter_type]
+    data = _yt_post("search", body, 10.0)
+    if not data:
+        return []
+    out, seen = [], set()
+    if filter_type in ("songs", "videos"):
+        found: List[tuple] = []
+        _yt_walk(data, ("videoRenderer",), found, max(limit * 2, 24))
+        for _, v in found:
+            it = _yt_vr_to_entry(v, "song" if filter_type == "songs" else "video")
+            if it and it["videoId"] not in seen:
+                seen.add(it["videoId"])
+                out.append(it)
+                if len(out) >= limit:
+                    break
+    elif filter_type == "artists":
+        found = []
+        _yt_walk(data, ("channelRenderer",), found, limit * 2)
+        for _, c in found:
+            cid, nm = c.get("channelId"), _yt_txt(c.get("title"))
+            if cid and nm and cid not in seen:
+                seen.add(cid)
+                ths = (c.get("thumbnail") or {}).get("thumbnails") or []
+                for t in ths:
+                    if isinstance(t, dict) and str(t.get("url", "")).startswith("//"):
+                        t["url"] = "https:" + t["url"]
+                out.append({
+                    "browseId": cid,
+                    "artist": nm,
+                    "title": nm,
+                    "thumbnails": ths,
+                    "resultType": "artist",
+                })
+                if len(out) >= limit:
+                    break
+    elif filter_type in ("playlists", "albums"):
+        found = []
+        _yt_walk(data, ("playlistRenderer", "lockupViewModel"), found, limit * 2)
+        for kind, p in found:
+            if kind == "playlistRenderer":
+                pid, tt = p.get("playlistId"), _yt_txt(p.get("title"))
+                if not pid or not tt or pid in seen:
+                    continue
+                seen.add(pid)
+                ths = [
+                    x
+                    for th in (p.get("thumbnails") or [])
+                    if isinstance(th, dict)
+                    for x in (th.get("thumbnails") or [])
+                ]
+                au = _yt_txt(p.get("shortBylineText") or p.get("longBylineText"))
+                out.append({
+                    "browseId": f"VL{pid}" if not str(pid).startswith("VL") else pid,
+                    "playlistId": pid,
+                    "title": tt,
+                    "author": au,
+                    "artists": [{"name": au}] if au else [],
+                    "itemCount": str(p.get("videoCount", "")),
+                    "thumbnails": ths,
+                    "resultType": "album" if filter_type == "albums" else "playlist",
+                })
+            elif kind == "lockupViewModel":
+                pid = p.get("contentId")
+                tt = _yt_txt(((p.get("metadata") or {}).get("lockupMetadataViewModel") or {}).get("title"))
+                if not pid or not tt or pid in seen:
+                    continue
+                seen.add(pid)
+                ths = (
+                    ((p.get("contentImage") or {}).get("collectionThumbnailViewModel") or {})
+                    .get("primaryThumbnail", {})
+                    .get("thumbnailViewModel", {})
+                    .get("image", {})
+                    .get("sources")
+                    or []
+                )
+                out.append({
+                    "browseId": f"VL{pid}" if not str(pid).startswith("VL") else pid,
+                    "playlistId": pid,
+                    "title": tt,
+                    "author": "YouTube Music",
+                    "artists": [],
+                    "itemCount": "",
+                    "thumbnails": ths,
+                    "resultType": "album" if filter_type == "albums" else "playlist",
+                })
+            if len(out) >= limit:
+                break
+    return out
+
+
+def _resilient_search(query: str, filter_type: str = "songs", limit: int = 12) -> List[Dict[str, Any]]:
+    try:
+        res = ytm.search(query=query, filter=filter_type, limit=limit) or []
+        if res:
+            return res
+    except Exception:
+        pass
+    if filter_type in ("songs", "videos"):
+        try:
+            uf = ytm.search(query=query, limit=max(limit, 15)) or []
+            ok = [x for x in uf if isinstance(x, dict) and x.get("videoId")]
+            if ok:
+                return ok[:limit]
+        except Exception:
+            pass
+    return _innertube_search(query=query, filter_type=filter_type, limit=limit)
+
+
+def _fallback_artist(browse_id: str) -> Dict[str, Any]:
+    name, desc, subs, thumb = "", "", "", ""
+    songs: List[Dict[str, Any]] = []
+    gl = DEFAULT_COUNTRY if "DEFAULT_COUNTRY" in globals() else "VN"
+    data = _yt_post(
+        "browse",
+        {
+            "context": {
+                "client": {
+                    "clientName": "WEB",
+                    "clientVersion": "2.20250501.00.00",
+                    "hl": "vi",
+                    "gl": gl,
+                }
+            },
+            "browseId": browse_id,
+        },
+        10.0,
+    )
+    if data:
+        cm = (data.get("metadata") or {}).get("channelMetadataRenderer") or {}
+        name, desc = cm.get("title") or "", cm.get("description") or ""
+        av = (cm.get("avatar") or {}).get("thumbnails") or []
+        if av:
+            thumb = pick_thumbnail(av)
+        hdr = data.get("header") or {}
+        for hk in (
+            "c4TabbedHeaderRenderer",
+            "musicImmersiveHeaderRenderer",
+            "musicVisualHeaderRenderer",
+            "musicHeaderRenderer",
+        ):
+            h = hdr.get(hk)
+            if isinstance(h, dict):
+                name = name or _yt_txt(h.get("title"))
+                subs = subs or _yt_txt(h.get("subscriberCountText"))
+                if not thumb:
+                    th = (h.get("avatar") or h.get("thumbnail") or {}).get("thumbnails") or []
+                    if th:
+                        thumb = pick_thumbnail(th)
+        vids: List[tuple] = []
+        _yt_walk(data, ("videoRenderer", "gridVideoRenderer"), vids, 30)
+        for _, v in vids:
+            e = _yt_vr_to_entry(v, "song")
+            if e:
+                if name and (not e.get("artists") or e["artists"][0].get("name") == "YouTube Music"):
+                    cn = _yt_re.sub(r"\s*(-\s*Topic|Official)$", "", name, flags=_yt_re.I).strip() or name
+                    e["artists"] = [{"name": cn, "id": browse_id}]
+                t = normalize_track(e)
+                if t:
+                    songs.append(t)
+    qname = _yt_re.sub(r"\s*(-\s*Topic|Official|VEVO|Music|Channel)$", "", name or "", flags=_yt_re.I).strip()
+    if qname and len(songs) < 8:
+        for e in _resilient_search(qname, "songs", 20):
+            t = normalize_track(e)
+            if t:
+                songs.append(t)
+    songs = dedupe_by_id(songs)[:25]
+    if not thumb and songs:
+        thumb = songs[0].get("thumbnail", "")
+    if not name and not songs:
+        raise ValueError("No artist data found")
+    return {
+        "id": browse_id,
+        "name": qname or name or "Nghệ sĩ",
+        "description": desc,
+        "subscribers": subs,
+        "thumbnail": thumb,
+        "songs": songs,
+        "albums": [],
+        "singles": [],
+        "relatedArtists": [],
+    }
+
+
 def safe_search(query: str, filter_type: str = "songs", limit: int = 12) -> List[Dict[str, Any]]:
     try:
-        return ytm.search(query=query, filter=filter_type, limit=limit) or []
+        return _resilient_search(query=query, filter_type=filter_type, limit=limit)
     except Exception:
         return []
 
@@ -425,7 +761,7 @@ def search_music(
         return cached
 
     try:
-        raw = ytm.search(query=actual_query, filter=yt_filter, limit=limit) or []
+        raw = _resilient_search(query=actual_query, filter_type=yt_filter, limit=limit)
         items = []
 
         for entry in raw:
@@ -465,7 +801,8 @@ def search_music(
                     })
 
         result = {"query": q, "filter": filter, "items": dedupe_by_id(items)}
-        search_cache.set(cache_key, result)
+        if result["items"]:
+            search_cache.set(cache_key, result)
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"YTMusic search error: {e}")
@@ -688,7 +1025,13 @@ def get_artist(request: Request, browse_id: str):
         detail_cache.set(cache_key, result)
         return result
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Artist error: {e}")
+        try:
+            fb = _fallback_artist(browse_id)
+            if fb.get("songs") or fb.get("name"):
+                detail_cache.set(cache_key, fb)
+            return fb
+        except Exception as fb_err:
+            raise HTTPException(status_code=500, detail=f"Artist error: {e} | fallback: {fb_err}")
 
 
 @app.get("/api/album/{browse_id}")
