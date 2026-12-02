@@ -196,9 +196,10 @@ def dedupe_by_id(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 
-# === AURORA INNERTUBE FALLBACK v4.11.12 ===
+# === AURORA INNERTUBE FALLBACK v4.11.13 ===
 import json as _yt_json
 import re as _yt_re
+import unicodedata as _yt_ud
 import urllib.request as _yt_ureq
 
 _YTM_SEARCH_PARAMS = {
@@ -210,21 +211,97 @@ _YTM_SEARCH_PARAMS = {
 }
 
 _CLEAN_ARTIST_SUFFIX_RE = _yt_re.compile(
-    r"\s*(?:-\s*(?:Topic|Chủ\s*đề)|Official(?:\s+Channel|\s+Music)?|VEVO|Music\s+Channel)$",
+    r"\s*(?:-\s*(?:Topic|Ch\u1ee7\s*\u0111\u1ec1|Chu\s*de)|Official(?:\s+Channel|\s+Music)?|VEVO|Music\s+Channel)$",
     flags=_yt_re.I,
 )
+
+_NON_MUSIC_TITLE_RE = _yt_re.compile(
+    r"(?:"
+    r"\bvlogs?\b|\breviews?\b|\bmukbang\b|\bunbox(?:ing)?\b|\bdap\s+hop\b|"
+    r"\bdo\s+an\b|\ban\s+uong\b|\bam\s+thuc\b|\ban\s+sap\b|\bmon\s+ngon\b|"
+    r"\bquan\s+an\b|\bnha\s+hang\b|\bfood\s+tour\b|\bstreet\s+food\b|\bsieu\s+to\s+khong\s+lo\b|"
+    r"\bdu\s+lich\b|\bthu\s+thach\b|\bchallenge\b|\bboc\s+tham\b|\btran\s+chien\b|"
+    r"\bnha\s+tu\s+che\b|\bsinh\s+ton\b|\bcam\s+trai\b|\bprank\b|\btroll\b|"
+    r"\b\d+\s*ngay\s*\d+\s*dem\b|\b(?:24|48|50|72|100)\s*(?:h|gio)\b|"
+    r"\breaction\b|\bphan\s+ung\b|\btat\s+tan\s+tat\b|\bbat\s+ngo\s+xuat\s+hien\b|"
+    r"\btham\s+gia\s+binh\s+chon\b|\bhtv2\b|\bvtv\d*\b|\btalkshow\b|\bphong\s+van\b|"
+    r"\bhau\s+truong\b|\bbehind\s+the\s+scenes\b|\bmaking\s+of\b|\bpodcast\b|"
+    r"\bfree\s+fire\b|\blien\s+quan\b|\bpubg\b|\broblox\b|\bminecraft\b|\bgameplay\b|\bgaming\b|"
+    r"\btin\s+tuc\b|\bthoi\s+su\b|\bboc\s+phot\b|\bshitposting\b|\bfunny\s+moments\b|"
+    r"\bfull\s+tap\b|\btap\s+\d+\b|\btrailer\b|\bteaser\b|\bquang\s+cao\b|\bwechoice\b"
+    r")",
+    flags=_yt_re.I,
+)
+
+_NON_MUSIC_CHANNEL_RE = _yt_re.compile(
+    r"(?:"
+    r"\bvlogs?\b|\blam\s+tv\b|\bvie\s+channel\b|\bvie\s+giai\s+tri\b|"
+    r"\bnhieu\s+chuyen\b|\bshitposting\b|\bgaming\b|\bnews\b|\btin\s+tuc\b|"
+    r"\breview\b|\bfood\b|\bam\s+thuc\b|\bmukbang\b|\bhtv2\b|\bvtv\b"
+    r")",
+    flags=_yt_re.I,
+)
+
+_REMIX_LONG_ALLOW_RE = _yt_re.compile(
+    r"\b(?:remix|nonstop|vinahouse|dj|mixset|mashup|live\s+set|concert|full\s+album|medley)\b",
+    flags=_yt_re.I,
+)
+
+
+def _yt_strip_accents(text: str) -> str:
+    if not text:
+        return ""
+    s = str(text).replace("\u0111", "d").replace("\u0110", "D")
+    s = _yt_ud.normalize("NFKD", s)
+    s = "".join(ch for ch in s if not _yt_ud.combining(ch))
+    return _yt_re.sub(r"\s+", " ", s).strip().lower()
 
 
 def _yt_clean_artist_name(name: str) -> str:
     s = (name or "").strip()
     if not s:
         return ""
-    for _ in range(2):
+    for _ in range(3):
         ns = _CLEAN_ARTIST_SUFFIX_RE.sub("", s).strip()
         if ns == s or not ns:
             break
         s = ns
     return s
+
+
+def _yt_is_non_music(title: str = "", artist: str = "", duration_sec: int = 0, allow_long_mix: bool = False) -> bool:
+    nt = _yt_strip_accents(title)
+    na = _yt_strip_accents(artist)
+    if nt and _NON_MUSIC_TITLE_RE.search(nt):
+        return True
+    if na and _NON_MUSIC_CHANNEL_RE.search(na):
+        return True
+    if duration_sec:
+        if duration_sec < 35:
+            return True
+        if allow_long_mix and _REMIX_LONG_ALLOW_RE.search(nt):
+            if duration_sec > 7200:
+                return True
+        else:
+            if duration_sec > 720:
+                return True
+    return False
+
+
+def _yt_filter_tracks(tracks: List[Dict[str, Any]], allow_long_mix: bool = False) -> List[Dict[str, Any]]:
+    cleaned = []
+    for t in tracks:
+        if not isinstance(t, dict):
+            continue
+        title = t.get("title") or ""
+        artist = t.get("artist") or ""
+        if not artist and isinstance(t.get("artists"), list):
+            artist = ", ".join(a.get("name", "") for a in t["artists"] if isinstance(a, dict))
+        dur = int(t.get("durationSeconds") or t.get("duration_seconds") or 0)
+        if _yt_is_non_music(title, artist, dur, allow_long_mix=allow_long_mix):
+            continue
+        cleaned.append(t)
+    return cleaned
 
 
 def _yt_txt(obj) -> str:
@@ -277,13 +354,23 @@ def _yt_http_post(url: str, body: Dict[str, Any], headers: Dict[str, str], timeo
 
 
 def _ytm_post(ep: str, body: Dict[str, Any], timeout: float = 10.0) -> Dict[str, Any]:
+    # Priority 1: Use live ytmusicapi session & current clientVersion/visitorData directly!
+    try:
+        if "ytm" in globals() and hasattr(ytm, "_send_request"):
+            res = ytm._send_request(ep, dict(body))
+            if isinstance(res, dict) and res:
+                return res
+    except Exception:
+        pass
+
+    # Priority 2: Direct HTTP call to music.youtube.com WEB_REMIX
     gl = DEFAULT_COUNTRY if "DEFAULT_COUNTRY" in globals() else "VN"
     payload = dict(body)
     if "context" not in payload:
         payload["context"] = {
             "client": {
                 "clientName": "WEB_REMIX",
-                "clientVersion": "1.20250501.01.00",
+                "clientVersion": "1.20261101.01.00",
                 "hl": "en",
                 "gl": gl,
             }
@@ -300,7 +387,7 @@ def _ytm_post(ep: str, body: Dict[str, Any], timeout: float = 10.0) -> Dict[str,
         "Origin": "https://music.youtube.com",
         "Referer": "https://music.youtube.com/",
         "X-YouTube-Client-Name": "67",
-        "X-YouTube-Client-Version": "1.20250501.01.00",
+        "X-YouTube-Client-Version": "1.20261101.01.00",
     }
     return _yt_http_post(url, payload, headers, timeout)
 
@@ -321,7 +408,7 @@ def _yt_post(ep: str, body: Dict[str, Any], timeout: float = 10.0) -> Dict[str, 
     return _yt_http_post(url, body, headers, timeout)
 
 
-def _yt_walk(node: Any, keys: tuple, out: List[tuple], cap: int = 80):
+def _yt_walk(node: Any, keys: tuple, out: List[tuple], cap: int = 120):
     if len(out) >= cap:
         return
     if isinstance(node, dict):
@@ -357,17 +444,21 @@ def _ytm_extract_thumbs(node: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _ytm_find_video_id(item: Dict[str, Any]) -> Optional[str]:
-    pid = ((item.get("playlistItemData") or {}).get("videoId"))
+    pid = (item.get("playlistItemData") or {}).get("videoId")
     if isinstance(pid, str) and len(pid) == 11:
         return pid
-    ov = (((item.get("overlay") or {}).get("musicItemThumbnailOverlayRenderer") or {}).get("content") or {}).get("musicPlayButtonRenderer") or {}
+    ov = (
+        (((item.get("overlay") or {}).get("musicItemThumbnailOverlayRenderer") or {}).get("content") or {})
+        .get("musicPlayButtonRenderer")
+        or {}
+    )
     vid = ((ov.get("playNavigationEndpoint") or {}).get("watchEndpoint") or {}).get("videoId")
     if isinstance(vid, str) and len(vid) == 11:
         return vid
     for col in (item.get("flexColumns") or []):
         runs = (((col.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}).get("runs") or [])
         for r in runs:
-            wvid = (((r.get("navigationEndpoint") or {}).get("watchEndpoint") or {}).get("videoId"))
+            wvid = ((r.get("navigationEndpoint") or {}).get("watchEndpoint") or {}).get("videoId")
             if isinstance(wvid, str) and len(wvid) == 11:
                 return wvid
     return None
@@ -395,11 +486,14 @@ def _ytm_mrlir_to_song(
         runs = (((col.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}).get("runs") or [])
         for r in runs:
             txt = str(r.get("text", "")).strip()
-            if not txt or txt in ("•", ",", "&", "·", "|"):
+            if not txt or txt in ("\u2022", ",", "&", "\u00b7", "|"):
                 continue
-            be = ((r.get("navigationEndpoint") or {}).get("browseEndpoint") or {})
+            be = (r.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
             bid = be.get("browseId") or ""
-            ptype = ((((be.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get("pageType")) or "")
+            ptype = (
+                (((be.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get("pageType"))
+                or ""
+            )
             if ptype == "MUSIC_PAGE_TYPE_ARTIST" or bid.startswith("UC"):
                 artists.append({"name": _yt_clean_artist_name(txt) or txt, "id": bid or None})
             elif _yt_re.match(r"^\d{1,2}:\d{2}(?::\d{2})?$", txt):
@@ -412,12 +506,12 @@ def _ytm_mrlir_to_song(
 
     if not artists and len(flex) > 1:
         sub_txt = _yt_txt((flex[1].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text"))
-        parts = [p.strip() for p in sub_txt.split("•") if p.strip()]
+        parts = [p.strip() for p in sub_txt.split("\u2022") if p.strip()]
         filtered = [
             p for p in parts
-            if p.lower() not in ("song", "video", "single", "ep", "album")
+            if _yt_strip_accents(p) not in ("song", "video", "single", "ep", "album", "bai hat")
             and not _yt_re.match(r"^\d{1,2}:\d{2}(?::\d{2})?$", p)
-            and not _yt_re.search(r"\b(plays?|views?|lượt)\b", p, flags=_yt_re.I)
+            and not _yt_re.search(r"\b(plays?|views?|luot)\b", _yt_strip_accents(p))
         ]
         if filtered:
             artists.append({"name": _yt_clean_artist_name(filtered[0]) or filtered[0], "id": default_artist_id})
@@ -457,16 +551,21 @@ def _ytm_mrlir_to_album(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     title = _yt_txt((flex[0].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text")) if flex else ""
     if not title:
         return None
-    sub_runs = (((flex[1].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}).get("runs") or []) if len(flex) > 1 else []
-    sub_parts = [str(r.get("text", "")).strip() for r in sub_runs if str(r.get("text", "")).strip() not in ("", "•", "·")]
+    sub_runs = (
+        (((flex[1].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}).get("runs") or [])
+        if len(flex) > 1
+        else []
+    )
+    sub_parts = [str(r.get("text", "")).strip() for r in sub_runs if str(r.get("text", "")).strip() not in ("", "\u2022", "\u00b7")]
     year = ""
     artist_names = []
     kind = "Album"
     for p in sub_parts:
+        pl = _yt_strip_accents(p)
         if _yt_re.match(r"^(19|20)\d{2}$", p):
             year = p
-        elif p.lower() in ("album", "single", "ep"):
-            kind = p
+        elif pl in ("album", "single", "ep", "dia don"):
+            kind = "Single" if pl in ("single", "ep", "dia don") else "Album"
         else:
             artist_names.append(_yt_clean_artist_name(p) or p)
     return {
@@ -490,15 +589,18 @@ def _ytm_two_row_item(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not title:
         return None
     sub = _yt_txt(item.get("subtitle"))
-    parts = [p.strip() for p in sub.split("•") if p.strip()]
+    parts = [p.strip() for p in sub.split("\u2022") if p.strip()]
     year = ""
     is_single = False
     for p in parts:
         if _yt_re.match(r"^(19|20)\d{2}$", p):
             year = p
-        if p.lower() in ("single", "ep", "đĩa đơn"):
+        if _yt_strip_accents(p) in ("single", "ep", "dia don"):
             is_single = True
-    ptype = ((((be.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get("pageType")) or "")
+    ptype = (
+        (((be.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get("pageType"))
+        or ""
+    )
     return {
         "id": bid,
         "title": title,
@@ -510,30 +612,35 @@ def _ytm_two_row_item(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-def _ytm_search(query: str, filter_type: str = "songs", limit: int = 12) -> List[Dict[str, Any]]:
+def _ytm_search_with_status(query: str, filter_type: str = "songs", limit: int = 12):
     q = (query or "").strip()
     if not q:
-        return []
+        return True, []
     body: Dict[str, Any] = {"query": q}
     if filter_type in _YTM_SEARCH_PARAMS:
         body["params"] = _YTM_SEARCH_PARAMS[filter_type]
     data = _ytm_post("search", body, 10.0)
     if not data:
-        return []
+        return False, []
 
     found: List[tuple] = []
-    _yt_walk(data, ("musicResponsiveListItemRenderer",), found, max(limit * 3, 36))
+    _yt_walk(data, ("musicResponsiveListItemRenderer",), found, max(limit * 4, 48))
     out, seen = [], set()
 
     if filter_type in ("songs", "videos"):
+        allow_long = filter_type == "videos"
         for _, m in found:
             s = _ytm_mrlir_to_song(m)
-            if s and s["videoId"] not in seen:
-                seen.add(s["videoId"])
-                s["resultType"] = "video" if filter_type == "videos" else "song"
-                out.append(s)
-                if len(out) >= limit:
-                    break
+            if not s or s["videoId"] in seen:
+                continue
+            aname = (s.get("artists") or [{}])[0].get("name", "")
+            if _yt_is_non_music(s.get("title", ""), aname, s.get("duration_seconds", 0), allow_long_mix=allow_long):
+                continue
+            seen.add(s["videoId"])
+            s["resultType"] = "video" if filter_type == "videos" else "song"
+            out.append(s)
+            if len(out) >= limit:
+                break
     elif filter_type == "albums":
         for _, m in found:
             al = _ytm_mrlir_to_album(m)
@@ -549,7 +656,7 @@ def _ytm_search(query: str, filter_type: str = "songs", limit: int = 12) -> List
                 continue
             flex = m.get("flexColumns") or []
             nm = _yt_txt((flex[0].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text")) if flex else ""
-            if nm:
+            if nm and not _NON_MUSIC_CHANNEL_RE.search(_yt_strip_accents(nm)):
                 seen.add(bid)
                 out.append({
                     "browseId": bid,
@@ -568,7 +675,7 @@ def _ytm_search(query: str, filter_type: str = "songs", limit: int = 12) -> List
             flex = m.get("flexColumns") or []
             tt = _yt_txt((flex[0].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text")) if flex else ""
             au = _yt_txt((flex[1].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text")) if len(flex) > 1 else ""
-            if tt:
+            if tt and not _yt_is_non_music(tt, au, 0):
                 seen.add(bid)
                 out.append({
                     "browseId": bid,
@@ -581,7 +688,12 @@ def _ytm_search(query: str, filter_type: str = "songs", limit: int = 12) -> List
                 })
                 if len(out) >= limit:
                     break
-    return out
+    return True, out
+
+
+def _ytm_search(query: str, filter_type: str = "songs", limit: int = 12) -> List[Dict[str, Any]]:
+    _, items = _ytm_search_with_status(query=query, filter_type=filter_type, limit=limit)
+    return items
 
 
 def _yt_vr_to_entry(v: Dict[str, Any], rtype: str = "song") -> Optional[Dict[str, Any]]:
@@ -599,7 +711,7 @@ def _yt_vr_to_entry(v: Dict[str, Any], rtype: str = "song") -> Optional[Dict[str
                 if dur:
                     break
     sec = _yt_dur_sec(dur)
-    if not dur or (sec and (sec < 25 or sec > 10800)):
+    if not dur:
         return None
     runs = (
         (v.get("ownerText") or {}).get("runs")
@@ -612,6 +724,8 @@ def _yt_vr_to_entry(v: Dict[str, Any], rtype: str = "song") -> Optional[Dict[str
         aname = str(runs[0].get("text", "")).strip()
         aid = ((runs[0].get("navigationEndpoint") or {}).get("browseEndpoint") or {}).get("browseId")
     aname = aname or _yt_txt(v.get("ownerText") or v.get("shortBylineText")) or "YouTube Music"
+    if _yt_is_non_music(title, aname, sec, allow_long_mix=(rtype == "video")):
+        return None
     aname = _yt_clean_artist_name(aname) or aname
     thumbs = (v.get("thumbnail") or {}).get("thumbnails") or [
         {"url": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg", "width": 480, "height": 360}
@@ -631,6 +745,9 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
     q = (query or "").strip()
     if not q:
         return []
+    # Never run general YouTube WEB search on obvious vlog/food/review queries!
+    if filter_type in ("songs", "videos") and _NON_MUSIC_TITLE_RE.search(_yt_strip_accents(q)):
+        return []
     pmap = {
         "songs": "EgIQAQ%3D%3D",
         "videos": "EgIQAQ%3D%3D",
@@ -638,12 +755,13 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
         "albums": "EgIQAw%3D%3D",
         "artists": "EgIQAg%3D%3D",
     }
+    search_q = q
     if filter_type == "albums" and "album" not in q.lower():
-        q = f"{q} full album"
+        search_q = f"{q} full album"
     gl = DEFAULT_COUNTRY if "DEFAULT_COUNTRY" in globals() else "VN"
     body: Dict[str, Any] = {
-        "context": {"client": {"clientName": "WEB", "clientVersion": "2.20250501.00.00", "hl": "vi", "gl": gl}},
-        "query": q,
+        "context": {"client": {"clientName": "WEB", "clientVersion": "2.20261101.00.00", "hl": "vi", "gl": gl}},
+        "query": search_q,
     }
     if filter_type in pmap:
         body["params"] = pmap[filter_type]
@@ -653,7 +771,7 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
     out, seen = [], set()
     if filter_type in ("songs", "videos"):
         found: List[tuple] = []
-        _yt_walk(data, ("videoRenderer",), found, max(limit * 2, 24))
+        _yt_walk(data, ("videoRenderer",), found, max(limit * 3, 36))
         for _, v in found:
             it = _yt_vr_to_entry(v, "song" if filter_type == "songs" else "video")
             if it and it["videoId"] not in seen:
@@ -666,7 +784,7 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
         _yt_walk(data, ("channelRenderer",), found, limit * 2)
         for _, c in found:
             cid, nm = c.get("channelId"), _yt_txt(c.get("title"))
-            if cid and nm and cid not in seen:
+            if cid and nm and cid not in seen and not _NON_MUSIC_CHANNEL_RE.search(_yt_strip_accents(nm)):
                 seen.add(cid)
                 ths = (c.get("thumbnail") or {}).get("thumbnails") or []
                 for t in ths:
@@ -687,7 +805,7 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
         for kind, p in found:
             if kind == "playlistRenderer":
                 pid, tt = p.get("playlistId"), _yt_txt(p.get("title"))
-                if not pid or not tt or pid in seen:
+                if not pid or not tt or pid in seen or _yt_is_non_music(tt, "", 0):
                     continue
                 seen.add(pid)
                 ths = [x for th in (p.get("thumbnails") or []) if isinstance(th, dict) for x in (th.get("thumbnails") or [])]
@@ -705,7 +823,7 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
             elif kind == "lockupViewModel":
                 pid = p.get("contentId")
                 tt = _yt_txt(((p.get("metadata") or {}).get("lockupMetadataViewModel") or {}).get("title"))
-                if not pid or not tt or pid in seen:
+                if not pid or not tt or pid in seen or _yt_is_non_music(tt, "", 0):
                     continue
                 seen.add(pid)
                 ths = (
@@ -732,44 +850,62 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
 
 
 def _resilient_search(query: str, filter_type: str = "songs", limit: int = 12) -> List[Dict[str, Any]]:
+    q = (query or "").strip()
+    if not q:
+        return []
+    allow_long = filter_type == "videos"
+
+    # 1. Primary ytmusicapi filtered search
     try:
-        res = ytm.search(query=query, filter=filter_type, limit=limit) or []
+        res = ytm.search(query=q, filter=filter_type, limit=limit) or []
         if res:
-            return res
+            if filter_type in ("songs", "videos"):
+                res = _yt_filter_tracks(res, allow_long_mix=allow_long)
+            if res:
+                return res
     except Exception:
         pass
-    ytm_res = _ytm_search(query=query, filter_type=filter_type, limit=limit)
+
+    # 2. Direct YouTube Music WEB_REMIX search (pure music results!)
+    ytm_ok, ytm_res = _ytm_search_with_status(query=q, filter_type=filter_type, limit=limit)
     if ytm_res:
         return ytm_res
+    # If query itself is clearly vlog/food/review or YTM answered cleanly for songs with 0 songs, do NOT scrape YT vlogs
+    if filter_type == "songs" and (_NON_MUSIC_TITLE_RE.search(_yt_strip_accents(q)) or ytm_ok):
+        return []
+
+    # 3. Unfiltered ytmusicapi search (music-only filtered)
     if filter_type in ("songs", "videos"):
         try:
-            uf = ytm.search(query=query, limit=max(limit, 15)) or []
+            uf = ytm.search(query=q, limit=max(limit, 18)) or []
             ok = [x for x in uf if isinstance(x, dict) and x.get("videoId")]
+            ok = _yt_filter_tracks(ok, allow_long_mix=allow_long)
             if ok:
                 return ok[:limit]
         except Exception:
             pass
-    return _innertube_search(query=query, filter_type=filter_type, limit=limit)
+
+    # 4. General YouTube WEB InnerTube fallback (strictly filtered against vlogs/food/reviews!)
+    return _innertube_search(query=q, filter_type=filter_type, limit=limit)
 
 
 def _parse_ytm_artist_browse(browse_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
     name, desc, subs, thumb = "", "", "", ""
-    header = data.get("header") or {}
-    for hk in (
-        "musicImmersiveHeaderRenderer",
-        "musicVisualHeaderRenderer",
-        "musicHeaderRenderer",
-        "c4TabbedHeaderRenderer",
-    ):
-        h = header.get(hk)
-        if isinstance(h, dict):
-            name = name or _yt_txt(h.get("title"))
-            desc = desc or _yt_txt(h.get("description"))
-            sb = ((h.get("subscriptionButton") or {}).get("subscribeButtonRenderer") or {})
-            subs = subs or _yt_txt(sb.get("longSubscriberCountText") or sb.get("subscriberCountText") or h.get("subscriberCountText"))
-            ths = _ytm_extract_thumbs(h)
-            if ths and not thumb:
-                thumb = pick_thumbnail(ths)
+    header_nodes: List[tuple] = []
+    _yt_walk(
+        data.get("header") or {},
+        ("musicImmersiveHeaderRenderer", "musicVisualHeaderRenderer", "musicHeaderRenderer", "c4TabbedHeaderRenderer"),
+        header_nodes,
+        8,
+    )
+    for _, h in header_nodes:
+        name = name or _yt_txt(h.get("title"))
+        desc = desc or _yt_txt(h.get("description"))
+        sb = (h.get("subscriptionButton") or {}).get("subscribeButtonRenderer") or {}
+        subs = subs or _yt_txt(sb.get("longSubscriberCountText") or sb.get("subscriberCountText") or h.get("subscriberCountText"))
+        ths = _ytm_extract_thumbs(h)
+        if ths and not thumb:
+            thumb = pick_thumbnail(ths)
 
     clean_name = _yt_clean_artist_name(name) or name
     songs: List[Dict[str, Any]] = []
@@ -777,29 +913,30 @@ def _parse_ytm_artist_browse(browse_id: str, data: Dict[str, Any]) -> Dict[str, 
     singles: List[Dict[str, Any]] = []
     related: List[Dict[str, Any]] = []
 
-    tabs = (((data.get("contents") or {}).get("singleColumnBrowseResultsRenderer") or {}).get("tabs") or [])
-    sections = []
-    if tabs:
-        sections = ((((tabs[0].get("tabRenderer") or {}).get("content") or {}).get("sectionListRenderer") or {}).get("contents") or [])
+    # Walk ALL musicShelfRenderer and musicCarouselShelfRenderer nodes anywhere in contents
+    shelves: List[tuple] = []
+    _yt_walk(data.get("contents") or {}, ("musicShelfRenderer", "musicCarouselShelfRenderer"), shelves, 40)
 
-    for sec in sections:
-        if not isinstance(sec, dict):
-            continue
-        if "musicShelfRenderer" in sec:
-            ms = sec["musicShelfRenderer"]
-            for row in (ms.get("contents") or []):
+    for kind, sec in shelves:
+        if kind == "musicShelfRenderer":
+            stitle = _yt_strip_accents(_yt_txt(sec.get("title")))
+            # Skip "Videos" shelf if we want clean official songs first, or filter strictly
+            is_video_shelf = "video" in stitle
+            for row in (sec.get("contents") or []):
                 m = row.get("musicResponsiveListItemRenderer") if isinstance(row, dict) else None
                 if not isinstance(m, dict):
                     continue
                 entry = _ytm_mrlir_to_song(m, default_artist=clean_name, default_artist_id=browse_id)
                 if entry:
                     t = normalize_track(entry)
-                    if t:
-                        songs.append(t)
-        elif "musicCarouselShelfRenderer" in sec:
-            mc = sec["musicCarouselShelfRenderer"]
-            stitle = _yt_txt(((mc.get("header") or {}).get("musicCarouselShelfBasicHeaderRenderer") or {}).get("title")).lower()
-            for row in (mc.get("contents") or []):
+                    if t and not _yt_is_non_music(t.get("title", ""), t.get("artist", ""), int(t.get("durationSeconds") or 0)):
+                        if not is_video_shelf or len(songs) < 10:
+                            songs.append(t)
+        elif kind == "musicCarouselShelfRenderer":
+            stitle = _yt_strip_accents(
+                _yt_txt(((sec.get("header") or {}).get("musicCarouselShelfBasicHeaderRenderer") or {}).get("title"))
+            )
+            for row in (sec.get("contents") or []):
                 tr = row.get("musicTwoRowItemRenderer") if isinstance(row, dict) else None
                 if not isinstance(tr, dict):
                     continue
@@ -808,13 +945,13 @@ def _parse_ytm_artist_browse(browse_id: str, data: Dict[str, Any]) -> Dict[str, 
                     continue
                 bid = it["id"]
                 th = pick_thumbnail(it["thumbnails"])
-                if "single" in stitle or "ep" in stitle or "đĩa đơn" in stitle:
+                if any(k in stitle for k in ("single", "ep", "dia don")):
                     if bid.startswith(("MPREb_", "OLAK5uy_", "VL")):
                         singles.append({"id": bid, "title": it["title"], "year": it["year"], "thumbnail": th, "type": "album"})
                 elif "album" in stitle:
                     if bid.startswith(("MPREb_", "OLAK5uy_", "VL")):
                         albums.append({"id": bid, "title": it["title"], "year": it["year"], "thumbnail": th, "type": "album"})
-                elif any(k in stitle for k in ("also like", "similar", "related", "nghệ sĩ")):
+                elif any(k in stitle for k in ("also like", "similar", "related", "nghe si", "co the thich")):
                     if bid.startswith("UC") and bid != browse_id:
                         related.append({"id": bid, "name": _yt_clean_artist_name(it["title"]) or it["title"], "thumbnail": th, "type": "artist"})
                 else:
@@ -837,6 +974,57 @@ def _parse_ytm_artist_browse(browse_id: str, data: Dict[str, Any]) -> Dict[str, 
     }
 
 
+def _enrich_artist_albums(qname: str, res: Dict[str, Any]):
+    if not qname:
+        return
+    if res.get("albums") and res.get("singles"):
+        return
+    qnorm = _yt_strip_accents(qname)
+    qtokens = [tok for tok in qnorm.split() if len(tok) >= 3]
+    al_raw = _ytm_search(qname, "albums", limit=16)
+    for al in al_raw:
+        bid = al.get("browseId") or ""
+        if not bid:
+            continue
+        al_artists = _yt_strip_accents(" ".join(a.get("name", "") for a in (al.get("artists") or [])))
+        if al_artists and qnorm not in al_artists and not any(tok in al_artists for tok in qtokens):
+            continue
+        obj = {
+            "id": bid,
+            "title": al.get("title", ""),
+            "year": al.get("year", ""),
+            "thumbnail": pick_thumbnail(al.get("thumbnails")),
+            "type": "album",
+        }
+        if str(al.get("albumType", "")).lower() in ("single", "ep"):
+            res["singles"].append(obj)
+        else:
+            res["albums"].append(obj)
+    # If still no albums at all, promote top singles or take unfiltered MPREb_ albums from YTM search
+    if not res["albums"] and not res["singles"]:
+        raw_any = _ytm_post("search", {"query": f"{qname} album"}, 10.0)
+        if raw_any:
+            found: List[tuple] = []
+            _yt_walk(raw_any, ("musicResponsiveListItemRenderer",), found, 30)
+            for _, m in found:
+                al = _ytm_mrlir_to_album(m)
+                if not al:
+                    continue
+                obj = {
+                    "id": al["browseId"],
+                    "title": al["title"],
+                    "year": al.get("year", ""),
+                    "thumbnail": pick_thumbnail(al.get("thumbnails")),
+                    "type": "album",
+                }
+                if str(al.get("albumType", "")).lower() in ("single", "ep"):
+                    res["singles"].append(obj)
+                else:
+                    res["albums"].append(obj)
+    res["albums"] = dedupe_by_id(res["albums"])[:12]
+    res["singles"] = dedupe_by_id(res["singles"])[:12]
+
+
 def _fallback_artist(browse_id: str) -> Dict[str, Any]:
     res = {
         "id": browse_id,
@@ -857,7 +1045,7 @@ def _fallback_artist(browse_id: str) -> Dict[str, Any]:
         gl = DEFAULT_COUNTRY if "DEFAULT_COUNTRY" in globals() else "VN"
         web_data = _yt_post(
             "browse",
-            {"context": {"client": {"clientName": "WEB", "clientVersion": "2.20250501.00.00", "hl": "vi", "gl": gl}}, "browseId": browse_id},
+            {"context": {"client": {"clientName": "WEB", "clientVersion": "2.20261101.00.00", "hl": "vi", "gl": gl}}, "browseId": browse_id},
             10.0,
         )
         if web_data:
@@ -873,7 +1061,7 @@ def _fallback_artist(browse_id: str) -> Dict[str, Any]:
     qname = _yt_clean_artist_name(res["name"])
 
     if qname and (not res["albums"] and not res["singles"]):
-        cand_artists = _ytm_search(qname, "artists", limit=3)
+        cand_artists = _ytm_search(qname, "artists", limit=4)
         for ca in cand_artists:
             cid = ca.get("browseId") or ""
             if cid and cid != browse_id and cid.startswith("UC"):
@@ -892,29 +1080,7 @@ def _fallback_artist(browse_id: str) -> Dict[str, Any]:
                             res["thumbnail"] = alt_parsed["thumbnail"]
                         break
 
-    if qname and (not res["albums"] and not res["singles"]):
-        al_raw = _ytm_search(qname, "albums", limit=12)
-        qlow = qname.lower()
-        for al in al_raw:
-            bid = al.get("browseId") or ""
-            if not bid:
-                continue
-            al_artists = " ".join(a.get("name", "") for a in (al.get("artists") or [])).lower()
-            if al_artists and qlow not in al_artists and not any(tok in al_artists for tok in qlow.split() if len(tok) >= 3):
-                continue
-            obj = {
-                "id": bid,
-                "title": al.get("title", ""),
-                "year": al.get("year", ""),
-                "thumbnail": pick_thumbnail(al.get("thumbnails")),
-                "type": "album",
-            }
-            if str(al.get("albumType", "")).lower() in ("single", "ep"):
-                res["singles"].append(obj)
-            else:
-                res["albums"].append(obj)
-        res["albums"] = dedupe_by_id(res["albums"])[:12]
-        res["singles"] = dedupe_by_id(res["singles"])[:12]
+    _enrich_artist_albums(qname, res)
 
     if qname and len(res["songs"]) < 8:
         extra = _ytm_search(qname, "songs", limit=20)
@@ -925,13 +1091,26 @@ def _fallback_artist(browse_id: str) -> Dict[str, Any]:
             if t:
                 res["songs"].append(t)
 
-    res["songs"] = dedupe_by_id(res["songs"])[:25]
+    res["songs"] = _yt_filter_tracks(dedupe_by_id(res["songs"]))[:25]
     if not res["thumbnail"] and res["songs"]:
         res["thumbnail"] = res["songs"][0].get("thumbnail", "")
     if not res["name"] and not res["songs"]:
         raise ValueError("No artist data found")
-    res["name"] = qname or res["name"] or "Nghệ sĩ"
+    res["name"] = qname or res["name"] or "Ngh\u1ec7 s\u0129"
     return res
+
+
+def _finalize_artist_result(result: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(result, dict):
+        return result
+    result["name"] = _yt_clean_artist_name(result.get("name", "")) or result.get("name", "")
+    result["songs"] = _yt_filter_tracks(result.get("songs") or [])[:25]
+    result.setdefault("albums", [])
+    result.setdefault("singles", [])
+    result.setdefault("relatedArtists", [])
+    if not result["albums"] and not result["singles"]:
+        _enrich_artist_albums(result["name"], result)
+    return result
 
 
 def _fallback_album(browse_id: str) -> Dict[str, Any]:
@@ -939,42 +1118,29 @@ def _fallback_album(browse_id: str) -> Dict[str, Any]:
     if not data:
         raise ValueError("Empty album response")
     title, artist, year, thumb = "", "", "", ""
-    header = data.get("header") or {}
-    for hk in ("musicResponsiveHeaderRenderer", "musicDetailHeaderRenderer", "musicVisualHeaderRenderer"):
-        h = header.get(hk)
-        if isinstance(h, dict):
-            title = title or _yt_txt(h.get("title"))
-            sub = _yt_txt(h.get("subtitle"))
-            for p in [x.strip() for x in sub.split("•") if x.strip()]:
-                if _yt_re.match(r"^(19|20)\d{2}$", p):
-                    year = p
-                elif p.lower() not in ("album", "single", "ep"):
-                    artist = artist or _yt_clean_artist_name(p) or p
-            if not artist:
-                artist = _yt_clean_artist_name(_yt_txt(h.get("straplineTextOne")))
-            ths = _ytm_extract_thumbs(h)
-            if ths:
-                thumb = pick_thumbnail(ths)
-
-    if not title:
-        two_col = (data.get("contents") or {}).get("twoColumnBrowseResultsRenderer") or {}
-        for tab in (two_col.get("tabs") or []):
-            sec_list = ((((tab.get("tabRenderer") or {}).get("content") or {}).get("sectionListRenderer") or {}).get("contents") or [])
-            for s in sec_list:
-                h = (s.get("musicResponsiveHeaderRenderer") if isinstance(s, dict) else None)
-                if isinstance(h, dict):
-                    title = title or _yt_txt(h.get("title"))
-                    artist = artist or _yt_clean_artist_name(_yt_txt(h.get("straplineTextOne")))
-                    sub = _yt_txt(h.get("subtitle"))
-                    for p in [x.strip() for x in sub.split("•") if x.strip()]:
-                        if _yt_re.match(r"^(19|20)\d{2}$", p):
-                            year = p
-                    ths = _ytm_extract_thumbs(h)
-                    if ths and not thumb:
-                        thumb = pick_thumbnail(ths)
+    header_nodes: List[tuple] = []
+    _yt_walk(
+        data,
+        ("musicResponsiveHeaderRenderer", "musicDetailHeaderRenderer", "musicVisualHeaderRenderer"),
+        header_nodes,
+        6,
+    )
+    for _, h in header_nodes:
+        title = title or _yt_txt(h.get("title"))
+        sub = _yt_txt(h.get("subtitle"))
+        for p in [x.strip() for x in sub.split("\u2022") if x.strip()]:
+            if _yt_re.match(r"^(19|20)\d{2}$", p):
+                year = year or p
+            elif _yt_strip_accents(p) not in ("album", "single", "ep", "dia don", "playlist"):
+                artist = artist or _yt_clean_artist_name(p) or p
+        if not artist:
+            artist = _yt_clean_artist_name(_yt_txt(h.get("straplineTextOne")))
+        ths = _ytm_extract_thumbs(h)
+        if ths and not thumb:
+            thumb = pick_thumbnail(ths)
 
     found: List[tuple] = []
-    _yt_walk(data, ("musicResponsiveListItemRenderer",), found, 80)
+    _yt_walk(data, ("musicResponsiveListItemRenderer",), found, 100)
     default_thumbs = [{"url": thumb, "width": 544, "height": 544}] if thumb else None
     tracks = []
     for _, m in found:
@@ -1205,6 +1371,7 @@ def get_mood_playlists(request: Request, params: str):
             if item.get("playlistId")
         ]
         result = {"params": params, "playlists": playlists}
+        result = _finalize_artist_result(result)
         detail_cache.set(cache_key, result)
         return result
     except Exception as e:
@@ -1267,6 +1434,8 @@ def search_music(
                         "type": "playlist",
                     })
 
+        if yt_filter in ("songs", "videos"):
+            items = _yt_filter_tracks(items, allow_long_mix=(filter == "remix" or yt_filter == "videos"))
         result = {"query": q, "filter": filter, "items": dedupe_by_id(items)}
         if result["items"]:
             search_cache.set(cache_key, result)
@@ -1493,7 +1662,7 @@ def get_artist(request: Request, browse_id: str):
         return result
     except Exception as e:
         try:
-            fb = _fallback_artist(browse_id)
+            fb = _finalize_artist_result(_fallback_artist(browse_id))
             if fb.get("songs") or fb.get("name"):
                 detail_cache.set(cache_key, fb)
             return fb
