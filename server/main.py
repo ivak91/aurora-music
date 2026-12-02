@@ -196,7 +196,7 @@ def dedupe_by_id(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 
-# === AURORA INNERTUBE FALLBACK v4.11.17 ===
+# === AURORA INNERTUBE FALLBACK v4.11.18 ===
 import json as _yt_json
 import re as _yt_re
 import unicodedata as _yt_ud
@@ -286,6 +286,11 @@ _PODCAST_SIGNAL_RE = _yt_re.compile(
     r"\bepisode\b|\bep\.?\s*\d+\b|\btap\s+\d+\b|\bso\s*#?\d+\b|"
     r"\bhave\s+a\s+sip\b|\bvietcetera\b|\bspiderum\b|\bhieu\s*tv\b|\bsunhuyn\b|\bthe\s+present\s+writer\b"
     r")",
+    flags=_yt_re.I,
+)
+
+_FAN_PLAYLIST_TITLE_RE = _yt_re.compile(
+    r"(?:\bplaylist\b|\btuyen\s+tap\b|\bnhac\s+indie\b.*\bplay|\b1\s*gio\b|\b1\s*hour\b)",
     flags=_yt_re.I,
 )
 
@@ -393,6 +398,21 @@ def _yt_filter_tracks(tracks: List[Dict[str, Any]], allow_long_mix: bool = True,
     if mode == "music":
         return _yt_rank_music_first(cleaned)
     return cleaned
+
+
+def _yt_clean_artist_songs(tracks: List[Dict[str, Any]], artist_name: str = "") -> List[Dict[str, Any]]:
+    base = _yt_filter_tracks(tracks, mode="music")
+    clean = []
+    fallback = []
+    for t in base:
+        nt = _yt_strip_accents(t.get("title") or "")
+        na = _yt_strip_accents(t.get("artist") or "")
+        is_fan_pl = bool(_FAN_PLAYLIST_TITLE_RE.search(nt)) and not _yt_artist_tokens_match(artist_name, na)
+        if is_fan_pl:
+            fallback.append(t)
+        else:
+            clean.append(t)
+    return (clean if len(clean) >= 5 else clean + fallback)[:25]
 
 
 def _yt_txt(obj) -> str:
@@ -804,7 +824,7 @@ def _yt_parse_channel_releases_payload(data: Dict[str, Any]):
 
 
 def _ytm_fetch_mpad_discography(cid: str):
-    """Layer 3 fallback: YouTube Music official artist discography page (MPAD + channelId)."""
+    """YouTube Music official artist discography page (MPAD + channelId)."""
     albums: List[Dict[str, Any]] = []
     singles: List[Dict[str, Any]] = []
     if not cid or not str(cid).startswith("UC"):
@@ -855,9 +875,9 @@ def _yt_artist_tokens_match(query_name: str, cand_name: str) -> bool:
     cn = _yt_strip_accents(cand_name)
     if not qn or not cn:
         return False
-    if qn in cn or cn in qn:
+    if qn == cn or qn in cn or cn in qn:
         return True
-    stop = {"official", "topic", "music", "channel", "vevo", "aka", "chu", "de", "the", "band"}
+    stop = {"official", "topic", "music", "channel", "vevo", "aka", "chu", "de", "the", "band", "records", "tv"}
     q_toks = [t for t in _yt_re.split(r"[^a-z0-9]+", qn) if len(t) >= 2 and t not in stop]
     c_toks = set(t for t in _yt_re.split(r"[^a-z0-9]+", cn) if len(t) >= 2 and t not in stop)
     if not q_toks or not c_toks:
@@ -866,6 +886,10 @@ def _yt_artist_tokens_match(query_name: str, cand_name: str) -> bool:
 
 
 def _yt_build_oac_search_queries(artist_name: str, songs: Optional[List[Dict[str, Any]]] = None) -> List[str]:
+    """
+    Builds clean music-artist search queries, putting multi-word stage names harvested from songs
+    (e.g. 'RPT MCK') BEFORE short tokens ('MCK'), to avoid matching unrelated foreign channels.
+    """
     queries: List[str] = []
     seen = set()
 
@@ -877,128 +901,203 @@ def _yt_build_oac_search_queries(artist_name: str, songs: Optional[List[Dict[str
             queries.append(s)
 
     raw = _yt_clean_artist_name(artist_name)
+
+    # 1. Harvest full stage names from the artist's own top songs first (e.g. "RPT MCK - TAI VI SAO" -> "RPT MCK")
+    if songs:
+        for t in songs[:8]:
+            if not isinstance(t, dict):
+                continue
+            tt = str(t.get("title") or "")
+            if " - " in tt:
+                left = tt.split(" - ", 1)[0].strip()
+                if left and 3 <= len(left) <= 28 and _yt_artist_tokens_match(raw or left, left):
+                    if " " in left:
+                        _add(left)
+            ta = str(t.get("artist") or "")
+            if ta and _yt_artist_tokens_match(raw or ta, ta):
+                for p in _yt_re.split(r",|&|\bft\.?\b|\bfeat\.?\b|//", ta, flags=_yt_re.I):
+                    if " " in p.strip():
+                        _add(p)
+
+    # 2. Full artist name, then split aliases (e.g. "MCK // Nger" -> "MCK // Nger", "MCK", "Nger")
     if raw:
+        _add(raw)
         parts = [p.strip() for p in _yt_re.split(r"//|/|\||,|\ba\.?k\.?a\.?\b", raw, flags=_yt_re.I) if p.strip()]
         if len(parts) > 1:
             for p in parts:
                 _add(p)
-        _add(raw)
 
-    if songs:
-        for t in songs[:6]:
-            if not isinstance(t, dict):
+    return queries[:4]
+
+
+def _ytm_fill_artist_albums(artist_name: str, browse_id: str = "", songs: Optional[List[Dict[str, Any]]] = None):
+    """
+    Fills missing Albums and Singles & EPs directly from YouTube Music's official catalog:
+      1. YouTube Music Artist Search -> Artist Browse + MPAD Discography (pure music artists only!)
+      2. YouTube Music Albums Search (filter="albums") strictly verified against this artist's name/aliases.
+    NEVER touches or overwrites the artist's avatar or bio.
+    """
+    albums: List[Dict[str, Any]] = []
+    singles: List[Dict[str, Any]] = []
+    related: List[Dict[str, Any]] = []
+
+    queries = _yt_build_oac_search_queries(artist_name, songs)
+    if not queries:
+        return albums, singles, related
+
+    # Step 1: Search YouTube Music ONLY for matching official music artist IDs
+    tried_aids = {browse_id} if browse_id else set()
+    for q in queries[:2]:
+        ytm_artists = _ytm_search(q, "artists", limit=3)
+        if not ytm_artists:
+            try:
+                ytm_artists = ytm.search(query=q, filter="artists", limit=3) or []
+            except Exception:
+                ytm_artists = []
+        for a in ytm_artists:
+            aid = a.get("browseId") or ""
+            aname = a.get("artist") or a.get("title") or ""
+            if not aid or aid in tried_aids or not aid.startswith("UC"):
                 continue
-            ta = str(t.get("artist") or "")
-            if ta and _yt_artist_tokens_match(raw or ta, ta):
-                for p in _yt_re.split(r",|&|\bft\.?\b|\bfeat\.?\b|//", ta, flags=_yt_re.I):
-                    _add(p)
-            tt = str(t.get("title") or "")
-            if " - " in tt:
-                left = tt.split(" - ", 1)[0].strip()
-                if left and len(left) <= 28 and _yt_artist_tokens_match(raw or left, left):
-                    _add(left)
+            if not any(_yt_artist_tokens_match(qq, aname) for qq in queries):
+                continue
+            tried_aids.add(aid)
 
-    return queries[:3]
+            # Browse YTM official artist page
+            ytm_br = _ytm_post("browse", {"browseId": aid}, 10.0)
+            if ytm_br:
+                parsed = _parse_ytm_artist_browse(aid, ytm_br)
+                albums.extend(parsed.get("albums") or [])
+                singles.extend(parsed.get("singles") or [])
+                related.extend(parsed.get("relatedArtists") or [])
+
+            # Also check YTM official discography MPAD{aid}
+            if not albums:
+                m_alb, m_sng = _ytm_fetch_mpad_discography(aid)
+                albums.extend(m_alb)
+                singles.extend(m_sng)
+
+            # Also check this verified YTM music artist's YouTube channel /releases tab
+            if not albums:
+                rel_data = _yt_post("browse", {"context": _yt_web_context("en"), "browseId": aid, "params": _YT_RELEASES_TAB_PARAM}, 10.0)
+                if rel_data:
+                    r_alb, r_sng = _yt_parse_channel_releases_payload(rel_data)
+                    albums.extend(r_alb)
+                    singles.extend(r_sng)
+
+            if albums:
+                break
+        if albums:
+            break
+
+    # Step 2: Fill remaining missing Albums via YouTube Music official Albums Search (filter="albums")
+    if len(albums) < 2:
+        for q in queries[:2]:
+            al_raw = _ytm_search(q, "albums", limit=16)
+            if not al_raw:
+                try:
+                    al_raw = ytm.search(query=q, filter="albums", limit=16) or []
+                except Exception:
+                    al_raw = []
+            if not al_raw:
+                try:
+                    uf = ytm.search(query=f"{q} album", limit=20) or []
+                    al_raw = [x for x in uf if isinstance(x, dict) and str(x.get("browseId") or "").startswith(("MPREb_", "OLAK5uy_"))]
+                except Exception:
+                    al_raw = []
+
+            for al in al_raw:
+                bid = al.get("browseId") or ""
+                if not bid or not str(bid).startswith(("MPREb_", "OLAK5uy_", "VL")):
+                    continue
+                al_artists_list = al.get("artists") or []
+                al_artist_str = " ".join(
+                    (a.get("name", "") if isinstance(a, dict) else str(a)) for a in al_artists_list
+                ).strip()
+                if al_artist_str:
+                    if not any(_yt_artist_tokens_match(qq, al_artist_str) for qq in queries):
+                        continue
+                else:
+                    if not any(_yt_artist_tokens_match(qq, al.get("title", "")) for qq in queries):
+                        continue
+
+                obj = {
+                    "id": bid,
+                    "title": al.get("title", ""),
+                    "year": str(al.get("year") or ""),
+                    "thumbnail": pick_thumbnail(al.get("thumbnails") or []),
+                    "type": "album",
+                }
+                atype = _yt_strip_accents(str(al.get("albumType") or al.get("type") or ""))
+                if atype in ("single", "dia don"):
+                    singles.append(obj)
+                else:
+                    albums.append(obj)
+
+            if len(albums) >= 2:
+                break
+
+    return dedupe_by_id(albums)[:20], dedupe_by_id(singles)[:20], dedupe_by_id(related)[:12]
 
 
 def _fetch_channel_official_releases(browse_id: str, artist_name: str = "", songs: Optional[List[Dict[str, Any]]] = None):
     """
-    3-layer official channel releases extractor:
-      1. YouTube InnerTube WEB browse (/releases tab) with clean Mozilla/5.0 + SOCS=CAI cookie
-      2. Public HTML GET https://www.youtube.com/channel/{cid}/releases (ytInitialData)
-      3. YouTube Music MPAD{cid} official discography
-    Returns (albums, singles, oac_avatar_url, clean_channel_name, channel_desc).
+    Fetches official releases directly from browse_id's YouTube channel (/releases tab + HTML + MPAD),
+    and ONLY takes avatar/name/desc from browse_id itself (NEVER from unrelated search candidates!).
+    Returns (albums, singles, own_avatar_url, own_channel_name, own_channel_desc).
     """
-    avatar_url = ""
-    ch_name = ""
-    ch_desc = ""
+    own_avatar = ""
+    own_name = ""
+    own_desc = ""
 
-    def _query_channel(cid: str, prefer_avatar: bool = False):
-        nonlocal avatar_url, ch_name, ch_desc
-        if not cid or not str(cid).startswith("UC"):
-            return [], []
+    if not browse_id or not str(browse_id).startswith("UC"):
+        return [], [], own_avatar, own_name, own_desc
 
-        web_home = _yt_post("browse", {"context": _yt_web_context("en"), "browseId": cid}, 10.0)
-        rel_param = None
-        tabs = []
-        if web_home:
-            cm = (web_home.get("metadata") or {}).get("channelMetadataRenderer") or {}
-            raw_nm = cm.get("title") or ""
-            if raw_nm and not ch_name:
-                ch_name = _yt_clean_artist_name(raw_nm) or raw_nm
-            if cm.get("description") and not ch_desc:
-                ch_desc = cm.get("description") or ""
-            av = (cm.get("avatar") or {}).get("thumbnails") or []
-            if av and (prefer_avatar or not avatar_url):
-                avatar_url = pick_thumbnail(av)
-            tabs = (((web_home.get("contents") or {}).get("twoColumnBrowseResultsRenderer") or {}).get("tabs") or [])
-            rel_param = _yt_find_releases_tab_param(web_home)
+    web_home = _yt_post("browse", {"context": _yt_web_context("en"), "browseId": browse_id}, 10.0)
+    rel_param = None
+    tabs = []
+    if web_home:
+        cm = (web_home.get("metadata") or {}).get("channelMetadataRenderer") or {}
+        raw_nm = cm.get("title") or ""
+        if raw_nm:
+            own_name = _yt_clean_artist_name(raw_nm) or raw_nm
+        if cm.get("description"):
+            own_desc = cm.get("description") or ""
+        av = (cm.get("avatar") or {}).get("thumbnails") or []
+        if av:
+            own_avatar = pick_thumbnail(av)
+        tabs = (((web_home.get("contents") or {}).get("twoColumnBrowseResultsRenderer") or {}).get("tabs") or [])
+        rel_param = _yt_find_releases_tab_param(web_home)
 
-        # Topic/secondary channels with only 1 tab (Home) have no Releases tab -> skip straight to OAC search
-        if not rel_param and len(tabs) == 1:
-            return [], []
+    if not rel_param and len(tabs) == 1:
+        return [], [], own_avatar, own_name, own_desc
 
-        # Layer 1: InnerTube browse with Releases tab param
-        param_to_use = rel_param or _YT_RELEASES_TAB_PARAM
-        rel_data = _yt_post(
-            "browse",
-            {"context": _yt_web_context("en"), "browseId": cid, "params": param_to_use},
-            10.0,
-        )
-        albs, sngs = _yt_parse_channel_releases_payload(rel_data) if rel_data else ([], [])
-        if albs or sngs:
-            return albs, sngs
+    param_to_use = rel_param or _YT_RELEASES_TAB_PARAM
+    rel_data = _yt_post(
+        "browse",
+        {"context": _yt_web_context("en"), "browseId": browse_id, "params": param_to_use},
+        10.0,
+    )
+    albs, sngs = _yt_parse_channel_releases_payload(rel_data) if rel_data else ([], [])
+    if albs or sngs:
+        return albs, sngs, own_avatar, own_name, own_desc
 
-        # Layer 2: Direct HTML GET /channel/{cid}/releases (ytInitialData)
-        html = _yt_http_get_text(f"https://www.youtube.com/channel/{cid}/releases?hl=en&gl=VN", 10.0)
-        if html:
-            init_data = _yt_extract_initial_data(html)
-            if init_data:
-                cm2 = (init_data.get("metadata") or {}).get("channelMetadataRenderer") or {}
-                if cm2.get("title") and not ch_name:
-                    ch_name = _yt_clean_artist_name(cm2["title"]) or cm2["title"]
-                av2 = (cm2.get("avatar") or {}).get("thumbnails") or []
-                if av2 and (prefer_avatar or not avatar_url):
-                    avatar_url = pick_thumbnail(av2)
-                albs, sngs = _yt_parse_channel_releases_payload(init_data)
-                if albs or sngs:
-                    return albs, sngs
+    html = _yt_http_get_text(f"https://www.youtube.com/channel/{browse_id}/releases?hl=en&gl=VN", 10.0)
+    if html:
+        init_data = _yt_extract_initial_data(html)
+        if init_data:
+            cm2 = (init_data.get("metadata") or {}).get("channelMetadataRenderer") or {}
+            if cm2.get("title") and not own_name:
+                own_name = _yt_clean_artist_name(cm2["title"]) or cm2["title"]
+            av2 = (cm2.get("avatar") or {}).get("thumbnails") or []
+            if av2 and not own_avatar:
+                own_avatar = pick_thumbnail(av2)
+            albs, sngs = _yt_parse_channel_releases_payload(init_data)
+            if albs or sngs:
+                return albs, sngs, own_avatar, own_name, own_desc
 
-        # Layer 3: YouTube Music MPAD{cid} official discography
-        albs, sngs = _ytm_fetch_mpad_discography(cid)
-        return albs, sngs
-
-    albums, singles = _query_channel(browse_id, prefer_avatar=False)
-
-    qname = _yt_clean_artist_name(artist_name or ch_name)
-    if not albums and qname:
-        tried_cids = {browse_id}
-        cand_list: List[Dict[str, Any]] = []
-        for q in _yt_build_oac_search_queries(qname, songs):
-            for ch in _innertube_search(q, "artists", limit=5):
-                cid = ch.get("browseId") or ""
-                if not cid or cid in tried_cids or not cid.startswith("UC"):
-                    continue
-                cname = ch.get("title") or ch.get("artist") or ""
-                if not _yt_artist_tokens_match(qname, cname) and not _yt_artist_tokens_match(q, cname):
-                    continue
-                tried_cids.add(cid)
-                cand_list.append(ch)
-            if any(c.get("isOfficialArtist") for c in cand_list):
-                break
-
-        cand_list.sort(key=lambda x: 1 if x.get("isOfficialArtist") else 0, reverse=True)
-        for ch in cand_list[:4]:
-            c_albums, c_singles = _query_channel(ch["browseId"], prefer_avatar=True)
-            if c_albums or c_singles:
-                if c_albums:
-                    albums = c_albums
-                if c_singles and not singles:
-                    singles = c_singles
-                if albums:
-                    break
-
-    return albums, singles, avatar_url, ch_name, ch_desc
+    albs, sngs = _ytm_fetch_mpad_discography(browse_id)
+    return albs, sngs, own_avatar, own_name, own_desc
 
 
 def _ytm_find_video_id(item: Dict[str, Any]) -> Optional[str]:
@@ -1124,7 +1223,7 @@ def _ytm_mrlir_to_album(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if _yt_re.match(r"^(19|20)\d{2}$", p):
             year = p
         elif pl in ("album", "single", "ep", "dia don"):
-            kind = "Single" if pl in ("single", "ep", "dia don") else "Album"
+            kind = "Single" if pl in ("single", "dia don") else "Album"
         else:
             artist_names.append(_yt_clean_artist_name(p) or p)
     return {
@@ -1154,7 +1253,7 @@ def _ytm_two_row_item(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     for p in parts:
         if _yt_re.match(r"^(19|20)\d{2}$", p):
             year = p
-        if _yt_strip_accents(p) in ("single", "ep", "dia don"):
+        if _yt_strip_accents(p) in ("single", "dia don"):
             is_single = True
     ptype = (
         (((be.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get("pageType"))
@@ -1551,16 +1650,15 @@ def _fallback_artist(browse_id: str) -> Dict[str, Any]:
     if ytm_data:
         res = _parse_ytm_artist_browse(browse_id, ytm_data)
 
-    ch_albums, ch_singles, ch_avatar, ch_name, ch_desc = _fetch_channel_official_releases(
+    ch_albums, ch_singles, own_avatar, own_name, own_desc = _fetch_channel_official_releases(
         browse_id, res.get("name", ""), res.get("songs")
     )
-    res["_releasesChecked"] = True
-    if ch_name and not res["name"]:
-        res["name"] = ch_name
-    if ch_desc and not res["description"]:
-        res["description"] = ch_desc
-    if ch_avatar:
-        res["thumbnail"] = ch_avatar
+    if own_name and not res["name"]:
+        res["name"] = own_name
+    if own_desc and not res["description"]:
+        res["description"] = own_desc
+    if own_avatar:
+        res["thumbnail"] = own_avatar
     if ch_albums:
         res["albums"] = dedupe_by_id(ch_albums + (res.get("albums") or []))[:20]
     if ch_singles:
@@ -1577,7 +1675,18 @@ def _fallback_artist(browse_id: str) -> Dict[str, Any]:
             if t:
                 res["songs"].append(t)
 
-    res["songs"] = _yt_filter_tracks(dedupe_by_id(res["songs"]), mode="music")[:25]
+    res["songs"] = _yt_clean_artist_songs(dedupe_by_id(res["songs"]), qname)
+
+    if qname and len(res["albums"]) < 2:
+        ytm_alb, ytm_sng, ytm_rel = _ytm_fill_artist_albums(qname, browse_id, res["songs"])
+        if ytm_alb:
+            res["albums"] = dedupe_by_id((res.get("albums") or []) + ytm_alb)[:20]
+        if ytm_sng:
+            res["singles"] = dedupe_by_id((res.get("singles") or []) + ytm_sng)[:20]
+        if ytm_rel and not res["relatedArtists"]:
+            res["relatedArtists"] = ytm_rel
+
+    res["_releasesChecked"] = True
     if not res["thumbnail"] and res["songs"]:
         res["thumbnail"] = res["songs"][0].get("thumbnail", "")
     if not res["name"] and not res["songs"] and not res["albums"]:
@@ -1594,25 +1703,34 @@ def _finalize_artist_result(result: Dict[str, Any], browse_id: str = "") -> Dict
     bid = browse_id or result.get("id") or ""
     result["name"] = _yt_clean_artist_name(result.get("name", "")) or result.get("name", "")
     result["subscribers"] = ""
-    result["songs"] = _yt_filter_tracks(result.get("songs") or [], mode="music")[:25]
+    result["songs"] = _yt_clean_artist_songs(result.get("songs") or [], result["name"])
     result.setdefault("albums", [])
     result.setdefault("singles", [])
     result.setdefault("relatedArtists", [])
 
-    if not already_checked and bid and str(bid).startswith("UC"):
-        ch_albums, ch_singles, ch_avatar, ch_name, ch_desc = _fetch_channel_official_releases(
-            bid, result["name"], result.get("songs")
-        )
-        if ch_albums:
-            result["albums"] = dedupe_by_id(ch_albums + (result.get("albums") or []))[:20]
-        if ch_singles:
-            result["singles"] = dedupe_by_id(ch_singles + (result.get("singles") or []))[:20]
-        if ch_avatar:
-            result["thumbnail"] = ch_avatar
-        if ch_desc and not result.get("description"):
-            result["description"] = ch_desc
+    if not already_checked:
+        if bid and str(bid).startswith("UC"):
+            ch_albums, ch_singles, own_avatar, own_name, own_desc = _fetch_channel_official_releases(
+                bid, result["name"], result.get("songs")
+            )
+            if ch_albums:
+                result["albums"] = dedupe_by_id(ch_albums + (result.get("albums") or []))[:20]
+            if ch_singles:
+                result["singles"] = dedupe_by_id(ch_singles + (result.get("singles") or []))[:20]
+            if own_avatar:
+                result["thumbnail"] = own_avatar
+            if own_desc and not result.get("description"):
+                result["description"] = own_desc
 
-    # Drop grey placeholder no_thumbnail URLs on albums/singles
+        if result["name"] and len(result["albums"]) < 2:
+            ytm_alb, ytm_sng, ytm_rel = _ytm_fill_artist_albums(result["name"], bid, result.get("songs"))
+            if ytm_alb:
+                result["albums"] = dedupe_by_id((result.get("albums") or []) + ytm_alb)[:20]
+            if ytm_sng:
+                result["singles"] = dedupe_by_id((result.get("singles") or []) + ytm_sng)[:20]
+            if ytm_rel and not result["relatedArtists"]:
+                result["relatedArtists"] = ytm_rel
+
     for key in ("albums", "singles"):
         for item in result.get(key) or []:
             if isinstance(item, dict) and "no_thumbnail" in str(item.get("thumbnail") or ""):
@@ -1751,28 +1869,18 @@ def _fallback_album(browse_id: str) -> Dict[str, Any]:
 
 
 @app.get("/api/debug/releases/{browse_id}")
-def debug_channel_releases(browse_id: str):
-    post_home = _yt_post("browse", {"context": _yt_web_context("en"), "browseId": browse_id}, 10.0)
-    rp = _yt_find_releases_tab_param(post_home) if post_home else None
-    post_rel = _yt_post("browse", {"context": _yt_web_context("en"), "browseId": browse_id, "params": rp or _YT_RELEASES_TAB_PARAM}, 10.0)
-    p_alb, p_sng = _yt_parse_channel_releases_payload(post_rel) if post_rel else ([], [])
-
-    html = _yt_http_get_text(f"https://www.youtube.com/channel/{browse_id}/releases?hl=en&gl=VN", 10.0)
-    h_init = _yt_extract_initial_data(html) if html else {}
-    h_alb, h_sng = _yt_parse_channel_releases_payload(h_init) if h_init else ([], [])
-
-    m_alb, m_sng = _ytm_fetch_mpad_discography(browse_id)
+def debug_channel_releases(browse_id: str, name: str = ""):
+    ch_alb, ch_sng, av, nm, _ = _fetch_channel_official_releases(browse_id, name)
+    q = name or nm
+    y_alb, y_sng, _ = _ytm_fill_artist_albums(q, browse_id) if q else ([], [], [])
     return {
         "browseId": browse_id,
-        "postHomeKeys": list(post_home.keys())[:6] if isinstance(post_home, dict) else [],
-        "relParam": rp,
-        "postAlbums": [a["title"] for a in p_alb[:5]],
-        "postSinglesCount": len(p_sng),
-        "htmlLen": len(html),
-        "htmlAlbums": [a["title"] for a in h_alb[:5]],
-        "htmlSinglesCount": len(h_sng),
-        "mpadAlbums": [a["title"] for a in m_alb[:5]],
-        "mpadSinglesCount": len(m_sng),
+        "resolvedName": q,
+        "ownAvatar": bool(av),
+        "channelAlbums": [a["title"] for a in ch_alb[:6]],
+        "channelSinglesCount": len(ch_sng),
+        "ytmAlbums": [a["title"] for a in y_alb[:6]],
+        "ytmSinglesCount": len(y_sng),
     }
 
 

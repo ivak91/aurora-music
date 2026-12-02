@@ -2,7 +2,7 @@ import { extractPlainLyricsFromLrc, normalizeSearchText, parseLrc, validateSynce
 
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
-const CACHE_PREFIX = 'aurora_cache_v3_';
+const CACHE_PREFIX = 'aurora_cache_v4_';
 const HOME_FRESH_MS = 25 * 60 * 1000;          // 25 min fresh without hitting Render
 const HOME_STALE_MS = 24 * 60 * 60 * 1000;     // 24h stale fallback if Render is sleeping
 const ARTISTS_FRESH_MS = 60 * 60 * 1000;       // 60 min fresh
@@ -483,7 +483,15 @@ class MusicProvider {
     const primary = name.split(/,|&|\bft\.?\b|\bfeat\.?\b/i)[0].trim();
     if (!primary) return null;
     const list = await this.search(primary, 'artists');
-    return list?.[0] || null;
+    if (!list?.length) return null;
+    const target = normalizeSearchText(primary);
+    const exact = list.find((a) => normalizeSearchText(a.name || a.title || '') === target);
+    if (exact) return exact;
+    const contained = list.find((a) => {
+      const n = normalizeSearchText(a.name || a.title || '');
+      return n && target && (n.includes(target) || target.includes(n));
+    });
+    return contained || list[0];
   }
 
   async getSuggestions(query) {
