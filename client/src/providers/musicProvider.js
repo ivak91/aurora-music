@@ -2,7 +2,7 @@ import { extractPlainLyricsFromLrc, normalizeSearchText, parseLrc, validateSynce
 
 const DEFAULT_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
-const CACHE_PREFIX = 'aurora_cache_v1_';
+const CACHE_PREFIX = 'aurora_cache_v2_';
 const HOME_FRESH_MS = 25 * 60 * 1000;          // 25 min fresh without hitting Render
 const HOME_STALE_MS = 24 * 60 * 60 * 1000;     // 24h stale fallback if Render is sleeping
 const ARTISTS_FRESH_MS = 60 * 60 * 1000;       // 60 min fresh
