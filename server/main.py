@@ -196,7 +196,7 @@ def dedupe_by_id(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 
-# === AURORA INNERTUBE FALLBACK v4.11.13 ===
+# === AURORA INNERTUBE FALLBACK v4.11.13-v2 ===
 import json as _yt_json
 import re as _yt_re
 import unicodedata as _yt_ud
@@ -215,35 +215,19 @@ _CLEAN_ARTIST_SUFFIX_RE = _yt_re.compile(
     flags=_yt_re.I,
 )
 
-_NON_MUSIC_TITLE_RE = _yt_re.compile(
+# Only filter vlog and food-review keywords; keep all other videos and durations intact
+_VLOG_TITLE_RE = _yt_re.compile(
     r"(?:"
-    r"\bvlogs?\b|\breviews?\b|\bmukbang\b|\bunbox(?:ing)?\b|\bdap\s+hop\b|"
-    r"\bdo\s+an\b|\ban\s+uong\b|\bam\s+thuc\b|\ban\s+sap\b|\bmon\s+ngon\b|"
-    r"\bquan\s+an\b|\bnha\s+hang\b|\bfood\s+tour\b|\bstreet\s+food\b|\bsieu\s+to\s+khong\s+lo\b|"
-    r"\bdu\s+lich\b|\bthu\s+thach\b|\bchallenge\b|\bboc\s+tham\b|\btran\s+chien\b|"
-    r"\bnha\s+tu\s+che\b|\bsinh\s+ton\b|\bcam\s+trai\b|\bprank\b|\btroll\b|"
-    r"\b\d+\s*ngay\s*\d+\s*dem\b|\b(?:24|48|50|72|100)\s*(?:h|gio)\b|"
-    r"\breaction\b|\bphan\s+ung\b|\btat\s+tan\s+tat\b|\bbat\s+ngo\s+xuat\s+hien\b|"
-    r"\btham\s+gia\s+binh\s+chon\b|\bhtv2\b|\bvtv\d*\b|\btalkshow\b|\bphong\s+van\b|"
-    r"\bhau\s+truong\b|\bbehind\s+the\s+scenes\b|\bmaking\s+of\b|\bpodcast\b|"
-    r"\bfree\s+fire\b|\blien\s+quan\b|\bpubg\b|\broblox\b|\bminecraft\b|\bgameplay\b|\bgaming\b|"
-    r"\btin\s+tuc\b|\bthoi\s+su\b|\bboc\s+phot\b|\bshitposting\b|\bfunny\s+moments\b|"
-    r"\bfull\s+tap\b|\btap\s+\d+\b|\btrailer\b|\bteaser\b|\bquang\s+cao\b|\bwechoice\b"
+    r"\bvlogs?\b|\bvlogger\b|"
+    r"\breview\s+(?:do\s+an|an\s+uong|am\s+thuc|quan\s+an|nha\s+hang|mon\s+an|mon\s+ngon|food)\b|"
+    r"\bfood\s+review\b|\bfood\s+tour\b|\bstreet\s+food\b|\bmukbang\b|"
+    r"\ban\s+sap\b|\ban\s+uong\s+thau\s+dem\b"
     r")",
     flags=_yt_re.I,
 )
 
-_NON_MUSIC_CHANNEL_RE = _yt_re.compile(
-    r"(?:"
-    r"\bvlogs?\b|\blam\s+tv\b|\bvie\s+channel\b|\bvie\s+giai\s+tri\b|"
-    r"\bnhieu\s+chuyen\b|\bshitposting\b|\bgaming\b|\bnews\b|\btin\s+tuc\b|"
-    r"\breview\b|\bfood\b|\bam\s+thuc\b|\bmukbang\b|\bhtv2\b|\bvtv\b"
-    r")",
-    flags=_yt_re.I,
-)
-
-_REMIX_LONG_ALLOW_RE = _yt_re.compile(
-    r"\b(?:remix|nonstop|vinahouse|dj|mixset|mashup|live\s+set|concert|full\s+album|medley)\b",
+_VLOG_CHANNEL_RE = _yt_re.compile(
+    r"(?:\bvlogs?\b|\bvlogger\b|\bmukbang\b|\bfood\s+review\b)",
     flags=_yt_re.I,
 )
 
@@ -269,26 +253,17 @@ def _yt_clean_artist_name(name: str) -> str:
     return s
 
 
-def _yt_is_non_music(title: str = "", artist: str = "", duration_sec: int = 0, allow_long_mix: bool = False) -> bool:
+def _yt_is_non_music(title: str = "", artist: str = "", duration_sec: int = 0, allow_long_mix: bool = True) -> bool:
     nt = _yt_strip_accents(title)
     na = _yt_strip_accents(artist)
-    if nt and _NON_MUSIC_TITLE_RE.search(nt):
+    if nt and _VLOG_TITLE_RE.search(nt):
         return True
-    if na and _NON_MUSIC_CHANNEL_RE.search(na):
+    if na and _VLOG_CHANNEL_RE.search(na):
         return True
-    if duration_sec:
-        if duration_sec < 35:
-            return True
-        if allow_long_mix and _REMIX_LONG_ALLOW_RE.search(nt):
-            if duration_sec > 7200:
-                return True
-        else:
-            if duration_sec > 720:
-                return True
     return False
 
 
-def _yt_filter_tracks(tracks: List[Dict[str, Any]], allow_long_mix: bool = False) -> List[Dict[str, Any]]:
+def _yt_filter_tracks(tracks: List[Dict[str, Any]], allow_long_mix: bool = True) -> List[Dict[str, Any]]:
     cleaned = []
     for t in tracks:
         if not isinstance(t, dict):
@@ -354,7 +329,6 @@ def _yt_http_post(url: str, body: Dict[str, Any], headers: Dict[str, str], timeo
 
 
 def _ytm_post(ep: str, body: Dict[str, Any], timeout: float = 10.0) -> Dict[str, Any]:
-    # Priority 1: Use live ytmusicapi session & current clientVersion/visitorData directly!
     try:
         if "ytm" in globals() and hasattr(ytm, "_send_request"):
             res = ytm._send_request(ep, dict(body))
@@ -363,7 +337,6 @@ def _ytm_post(ep: str, body: Dict[str, Any], timeout: float = 10.0) -> Dict[str,
     except Exception:
         pass
 
-    # Priority 2: Direct HTTP call to music.youtube.com WEB_REMIX
     gl = DEFAULT_COUNTRY if "DEFAULT_COUNTRY" in globals() else "VN"
     payload = dict(body)
     if "context" not in payload:
@@ -628,13 +601,12 @@ def _ytm_search_with_status(query: str, filter_type: str = "songs", limit: int =
     out, seen = [], set()
 
     if filter_type in ("songs", "videos"):
-        allow_long = filter_type == "videos"
         for _, m in found:
             s = _ytm_mrlir_to_song(m)
             if not s or s["videoId"] in seen:
                 continue
             aname = (s.get("artists") or [{}])[0].get("name", "")
-            if _yt_is_non_music(s.get("title", ""), aname, s.get("duration_seconds", 0), allow_long_mix=allow_long):
+            if _yt_is_non_music(s.get("title", ""), aname, s.get("duration_seconds", 0)):
                 continue
             seen.add(s["videoId"])
             s["resultType"] = "video" if filter_type == "videos" else "song"
@@ -656,7 +628,7 @@ def _ytm_search_with_status(query: str, filter_type: str = "songs", limit: int =
                 continue
             flex = m.get("flexColumns") or []
             nm = _yt_txt((flex[0].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text")) if flex else ""
-            if nm and not _NON_MUSIC_CHANNEL_RE.search(_yt_strip_accents(nm)):
+            if nm and not _VLOG_CHANNEL_RE.search(_yt_strip_accents(nm)):
                 seen.add(bid)
                 out.append({
                     "browseId": bid,
@@ -724,7 +696,7 @@ def _yt_vr_to_entry(v: Dict[str, Any], rtype: str = "song") -> Optional[Dict[str
         aname = str(runs[0].get("text", "")).strip()
         aid = ((runs[0].get("navigationEndpoint") or {}).get("browseEndpoint") or {}).get("browseId")
     aname = aname or _yt_txt(v.get("ownerText") or v.get("shortBylineText")) or "YouTube Music"
-    if _yt_is_non_music(title, aname, sec, allow_long_mix=(rtype == "video")):
+    if _yt_is_non_music(title, aname, sec):
         return None
     aname = _yt_clean_artist_name(aname) or aname
     thumbs = (v.get("thumbnail") or {}).get("thumbnails") or [
@@ -745,8 +717,7 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
     q = (query or "").strip()
     if not q:
         return []
-    # Never run general YouTube WEB search on obvious vlog/food/review queries!
-    if filter_type in ("songs", "videos") and _NON_MUSIC_TITLE_RE.search(_yt_strip_accents(q)):
+    if filter_type in ("songs", "videos") and _VLOG_TITLE_RE.search(_yt_strip_accents(q)):
         return []
     pmap = {
         "songs": "EgIQAQ%3D%3D",
@@ -784,7 +755,7 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
         _yt_walk(data, ("channelRenderer",), found, limit * 2)
         for _, c in found:
             cid, nm = c.get("channelId"), _yt_txt(c.get("title"))
-            if cid and nm and cid not in seen and not _NON_MUSIC_CHANNEL_RE.search(_yt_strip_accents(nm)):
+            if cid and nm and cid not in seen and not _VLOG_CHANNEL_RE.search(_yt_strip_accents(nm)):
                 seen.add(cid)
                 ths = (c.get("thumbnail") or {}).get("thumbnails") or []
                 for t in ths:
@@ -853,39 +824,37 @@ def _resilient_search(query: str, filter_type: str = "songs", limit: int = 12) -
     q = (query or "").strip()
     if not q:
         return []
-    allow_long = filter_type == "videos"
+    if filter_type in ("songs", "videos") and _VLOG_TITLE_RE.search(_yt_strip_accents(q)):
+        return []
 
     # 1. Primary ytmusicapi filtered search
     try:
         res = ytm.search(query=q, filter=filter_type, limit=limit) or []
         if res:
             if filter_type in ("songs", "videos"):
-                res = _yt_filter_tracks(res, allow_long_mix=allow_long)
+                res = _yt_filter_tracks(res)
             if res:
                 return res
     except Exception:
         pass
 
-    # 2. Direct YouTube Music WEB_REMIX search (pure music results!)
-    ytm_ok, ytm_res = _ytm_search_with_status(query=q, filter_type=filter_type, limit=limit)
+    # 2. Direct YouTube Music WEB_REMIX search
+    _, ytm_res = _ytm_search_with_status(query=q, filter_type=filter_type, limit=limit)
     if ytm_res:
         return ytm_res
-    # If query itself is clearly vlog/food/review or YTM answered cleanly for songs with 0 songs, do NOT scrape YT vlogs
-    if filter_type == "songs" and (_NON_MUSIC_TITLE_RE.search(_yt_strip_accents(q)) or ytm_ok):
-        return []
 
-    # 3. Unfiltered ytmusicapi search (music-only filtered)
+    # 3. Unfiltered ytmusicapi search
     if filter_type in ("songs", "videos"):
         try:
             uf = ytm.search(query=q, limit=max(limit, 18)) or []
             ok = [x for x in uf if isinstance(x, dict) and x.get("videoId")]
-            ok = _yt_filter_tracks(ok, allow_long_mix=allow_long)
+            ok = _yt_filter_tracks(ok)
             if ok:
                 return ok[:limit]
         except Exception:
             pass
 
-    # 4. General YouTube WEB InnerTube fallback (strictly filtered against vlogs/food/reviews!)
+    # 4. General YouTube WEB InnerTube fallback (only filtering vlog/food-review keywords)
     return _innertube_search(query=q, filter_type=filter_type, limit=limit)
 
 
@@ -913,14 +882,12 @@ def _parse_ytm_artist_browse(browse_id: str, data: Dict[str, Any]) -> Dict[str, 
     singles: List[Dict[str, Any]] = []
     related: List[Dict[str, Any]] = []
 
-    # Walk ALL musicShelfRenderer and musicCarouselShelfRenderer nodes anywhere in contents
     shelves: List[tuple] = []
     _yt_walk(data.get("contents") or {}, ("musicShelfRenderer", "musicCarouselShelfRenderer"), shelves, 40)
 
     for kind, sec in shelves:
         if kind == "musicShelfRenderer":
             stitle = _yt_strip_accents(_yt_txt(sec.get("title")))
-            # Skip "Videos" shelf if we want clean official songs first, or filter strictly
             is_video_shelf = "video" in stitle
             for row in (sec.get("contents") or []):
                 m = row.get("musicResponsiveListItemRenderer") if isinstance(row, dict) else None
@@ -1000,7 +967,6 @@ def _enrich_artist_albums(qname: str, res: Dict[str, Any]):
             res["singles"].append(obj)
         else:
             res["albums"].append(obj)
-    # If still no albums at all, promote top singles or take unfiltered MPREb_ albums from YTM search
     if not res["albums"] and not res["singles"]:
         raw_any = _ytm_post("search", {"query": f"{qname} album"}, 10.0)
         if raw_any:
