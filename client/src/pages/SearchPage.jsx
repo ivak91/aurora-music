@@ -8,6 +8,7 @@ import MediaCard from '../components/MediaCard';
 const FILTERS = [
   { id: 'songs', label: 'Bài hát' },
   { id: 'remix', label: 'Remix / DJ' },
+  { id: 'podcast', label: 'Podcast' },
   { id: 'artists', label: 'Nghệ sĩ' },
   { id: 'albums', label: 'Album' },
   { id: 'playlists', label: 'Playlist' },
@@ -165,7 +166,7 @@ export default function SearchPage({ onOpenDetail, onAddToPlaylist }) {
         <p className="text-center text-sm text-[#8E93A8] py-10">Không tìm thấy kết quả phù hợp.</p>
       )}
 
-      {!loading && results.length > 0 && (filter === 'songs' || filter === 'remix') && (
+      {!loading && results.length > 0 && (filter === 'songs' || filter === 'remix' || filter === 'podcast') && (
         <div className="p-2 sm:p-3 rounded-3xl liquid-glass space-y-1">
           {results.map((track, i) => (
             <TrackRow

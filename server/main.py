@@ -196,7 +196,7 @@ def dedupe_by_id(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 
-# === AURORA INNERTUBE FALLBACK v4.11.13-v2 ===
+# === AURORA INNERTUBE FALLBACK v4.11.14 ===
 import json as _yt_json
 import re as _yt_re
 import unicodedata as _yt_ud
@@ -215,19 +215,77 @@ _CLEAN_ARTIST_SUFFIX_RE = _yt_re.compile(
     flags=_yt_re.I,
 )
 
-# Only filter vlog and food-review keywords; keep all other videos and durations intact
-_VLOG_TITLE_RE = _yt_re.compile(
+# Strictly blocked: Vlog, Food Review/Mukbang, and Reaction channels/videos
+_BLOCKED_TITLE_RE = _yt_re.compile(
     r"(?:"
     r"\bvlogs?\b|\bvlogger\b|"
     r"\breview\s+(?:do\s+an|an\s+uong|am\s+thuc|quan\s+an|nha\s+hang|mon\s+an|mon\s+ngon|food)\b|"
     r"\bfood\s+review\b|\bfood\s+tour\b|\bstreet\s+food\b|\bmukbang\b|"
-    r"\ban\s+sap\b|\ban\s+uong\s+thau\s+dem\b"
+    r"\ban\s+sap\b|\ban\s+uong\s+thau\s+dem\b|"
+    r"\breactions?\b|\breacts?\s+to\b|\bphan\s+ung\b|\bnguoi\s+nuoc\s+ngoai\s+nghe\b|\bnghe\s+thu\s+nhac\b"
     r")",
     flags=_yt_re.I,
 )
 
-_VLOG_CHANNEL_RE = _yt_re.compile(
-    r"(?:\bvlogs?\b|\bvlogger\b|\bmukbang\b|\bfood\s+review\b)",
+_BLOCKED_CHANNEL_RE = _yt_re.compile(
+    r"(?:"
+    r"\bvlogs?\b|\bvlogger\b|\bmukbang\b|\bfood\s+review\b|"
+    r"\breactions?\b|\breacts?\b|\bphan\s+ung\b"
+    r")",
+    flags=_yt_re.I,
+)
+
+# Signals that identify a track as Music (Tier 2 - prioritized first in music search)
+_MUSIC_SIGNAL_RE = _yt_re.compile(
+    r"(?:"
+    r"\bofficial\s*(?:mv|m/v|music\s*video|video|audio|lyric|visualizer)\b|"
+    r"\bmv\b|\bm/v\b|\blyrics?\b|\blyric\s*video\b|\bvisualizer\b|"
+    r"\bremix\b|\bvinahouse\b|\bnonstop\b|\bmashup\b|\bacoustic\b|\bcover\b|"
+    r"\blive\s*(?:session|version|performance|stage|band)\b|\bost\b|\bsoundtrack\b|"
+    r"\bbeat\b|\binstrumental\b|\bkaraoke\b|\bspeed\s*up\b|\bsped\s*up\b|\bslowed\b|"
+    r"\bnightcore\b|\blofi\b|\blo-fi\b|\bfull\s*album\b|\btrack\s*\d+\b|\bft\.?\b|\bfeat\.?\b|\bprod\.?\b"
+    r")",
+    flags=_yt_re.I,
+)
+
+_MUSIC_CHANNEL_RE = _yt_re.compile(
+    r"(?:\btopic\b|\bchu\s*de\b|\bvevo\b|\bmusic\b|\brecords?\b|\bentertainment\b|\bofficial\b|\bproduction\b|\baudio\b)",
+    flags=_yt_re.I,
+)
+
+# Signals that identify a video as Review / Off-topic (Tier 0 - kept, but pushed AFTER music results)
+_OFFTOPIC_REVIEW_TITLE_RE = _yt_re.compile(
+    r"(?:"
+    r"\breviews?\b|\bdanh\s+gia\b|\bunbox(?:ing)?\b|\bdap\s+hop\b|"
+    r"\bphan\s+tich\b|\bgiai\s+thich\b|\btat\s+tan\s+tat\b|\bso\s+sanh\b|"
+    r"\btin\s+tuc\b|\bthoi\s+su\b|\bboc\s+phot\b|\bdrama\b|\bshowbiz\b|"
+    r"\bhau\s+truong\b|\bbehind\s+the\s+scenes\b|\bmaking\s+of\b|"
+    r"\bphong\s+van\b|\binterview\b|\btalkshow\b|\bpodcast\b|"
+    r"\btrailer\b|\bteaser\b|\bquang\s+cao\b|\btvc\b|"
+    r"\bthu\s+thach\b|\bchallenge\b|\bdu\s+lich\b|\bgameplay\b|\bgaming\b|"
+    r"\bhuong\s+dan\b|\btutorial\b|\btop\s+\d+\b|\bbinh\s+luan\b|\bdiem\s+tin\b|"
+    r"\btham\s+gia\s+binh\s+chon\b|\bbat\s+ngo\s+xuat\s+hien\b|\bfunny\s+moments\b|\bshitposting\b"
+    r")",
+    flags=_yt_re.I,
+)
+
+_OFFTOPIC_REVIEW_CHANNEL_RE = _yt_re.compile(
+    r"(?:"
+    r"\breviews?\b|\btin\s+tuc\b|\bnews\b|\bnhieu\s+chuyen\b|\bhtv2?\b|\bvtv\d*\b|"
+    r"\bvie\s+channel\b|\bvie\s+giai\s+tri\b|\bgaming\b|\bshitposting\b|\bpodcast\b|\bradio\b"
+    r")",
+    flags=_yt_re.I,
+)
+
+# Signals that identify a video as Podcast (prioritized first in Podcast search tab)
+_PODCAST_SIGNAL_RE = _yt_re.compile(
+    r"(?:"
+    r"\bpodcast\b|\bradio\b|\btalkshow\b|\btam\s+su\b|\btri\s+ky\b|\bcam\s+xuc\b|"
+    r"\bsach\s+noi\b|\baudiobook\b|\bchua\s+lanh\b|\bchia\s+se\b|\btro\s+chuyen\b|"
+    r"\bke\s+chuyen\b|\bcau\s+chuyen\b|\bphong\s+van\b|\binterview\b|"
+    r"\bepisode\b|\bep\.?\s*\d+\b|\btap\s+\d+\b|\bso\s*#?\d+\b|"
+    r"\bhave\s+a\s+sip\b|\bvietcetera\b|\bspiderum\b|\bhieu\s*tv\b|\bsunhuyn\b|\bthe\s+present\s+writer\b"
+    r")",
     flags=_yt_re.I,
 )
 
@@ -256,26 +314,84 @@ def _yt_clean_artist_name(name: str) -> str:
 def _yt_is_non_music(title: str = "", artist: str = "", duration_sec: int = 0, allow_long_mix: bool = True) -> bool:
     nt = _yt_strip_accents(title)
     na = _yt_strip_accents(artist)
-    if nt and _VLOG_TITLE_RE.search(nt):
+    if nt and _BLOCKED_TITLE_RE.search(nt):
         return True
-    if na and _VLOG_CHANNEL_RE.search(na):
+    if na and _BLOCKED_CHANNEL_RE.search(na):
         return True
     return False
 
 
-def _yt_filter_tracks(tracks: List[Dict[str, Any]], allow_long_mix: bool = True) -> List[Dict[str, Any]]:
+def _yt_item_text_fields(item: Dict[str, Any]):
+    title = item.get("title") or ""
+    artist = item.get("artist") or ""
+    if not artist and isinstance(item.get("artists"), list):
+        artist = ", ".join(a.get("name", "") for a in item["artists"] if isinstance(a, dict))
+    dur = int(item.get("durationSeconds") or item.get("duration_seconds") or 0)
+    thumb = item.get("thumbnail") or ""
+    if not thumb and isinstance(item.get("thumbnails"), list) and item["thumbnails"]:
+        thumb = str(item["thumbnails"][-1].get("url", ""))
+    return title, artist, dur, thumb
+
+
+def _yt_classify_music_tier(item: Dict[str, Any]) -> int:
+    title, artist, dur, thumb = _yt_item_text_fields(item)
+    nt = _yt_strip_accents(title)
+    na = _yt_strip_accents(artist)
+
+    is_offtopic = bool(
+        (nt and _OFFTOPIC_REVIEW_TITLE_RE.search(nt))
+        or (na and _OFFTOPIC_REVIEW_CHANNEL_RE.search(na))
+    )
+    if is_offtopic:
+        return 0
+
+    is_ytm_song = (
+        item.get("resultType") == "song"
+        or "lh3.googleusercontent.com" in thumb
+        or bool(item.get("_isYtmMusic"))
+    )
+    has_music_kw = bool(nt and _MUSIC_SIGNAL_RE.search(nt))
+    has_music_ch = bool(na and _MUSIC_CHANNEL_RE.search(na))
+    normal_song_len = 80 <= dur <= 480 if dur else False
+
+    if is_ytm_song or has_music_kw or (has_music_ch and (normal_song_len or dur == 0)):
+        return 2
+    return 1
+
+
+def _yt_rank_music_first(tracks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return sorted(tracks, key=_yt_classify_music_tier, reverse=True)
+
+
+def _yt_classify_podcast_tier(item: Dict[str, Any]) -> int:
+    title, artist, dur, _ = _yt_item_text_fields(item)
+    nt = _yt_strip_accents(title)
+    na = _yt_strip_accents(artist)
+    has_pod = bool((nt and _PODCAST_SIGNAL_RE.search(nt)) or (na and _PODCAST_SIGNAL_RE.search(na)))
+    if has_pod:
+        return 2
+    if dur >= 600 and not (nt and _MUSIC_SIGNAL_RE.search(nt)):
+        return 1
+    return 0
+
+
+def _yt_rank_podcast_first(tracks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return sorted(tracks, key=_yt_classify_podcast_tier, reverse=True)
+
+
+def _yt_filter_tracks(tracks: List[Dict[str, Any]], allow_long_mix: bool = True, mode: str = "music") -> List[Dict[str, Any]]:
     cleaned = []
     for t in tracks:
         if not isinstance(t, dict):
             continue
-        title = t.get("title") or ""
-        artist = t.get("artist") or ""
-        if not artist and isinstance(t.get("artists"), list):
-            artist = ", ".join(a.get("name", "") for a in t["artists"] if isinstance(a, dict))
-        dur = int(t.get("durationSeconds") or t.get("duration_seconds") or 0)
+        title, artist, dur, _ = _yt_item_text_fields(t)
         if _yt_is_non_music(title, artist, dur, allow_long_mix=allow_long_mix):
             continue
         cleaned.append(t)
+    if mode == "podcast":
+        return _yt_rank_podcast_first(cleaned)
+    if mode == "music":
+        return _yt_rank_music_first(cleaned)
     return cleaned
 
 
@@ -503,6 +619,7 @@ def _ytm_mrlir_to_song(
         "duration": dur_text,
         "duration_seconds": _yt_dur_sec(dur_text),
         "resultType": "song",
+        "_isYtmMusic": True,
     }
 
 
@@ -628,7 +745,7 @@ def _ytm_search_with_status(query: str, filter_type: str = "songs", limit: int =
                 continue
             flex = m.get("flexColumns") or []
             nm = _yt_txt((flex[0].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text")) if flex else ""
-            if nm and not _VLOG_CHANNEL_RE.search(_yt_strip_accents(nm)):
+            if nm and not _BLOCKED_CHANNEL_RE.search(_yt_strip_accents(nm)):
                 seen.add(bid)
                 out.append({
                     "browseId": bid,
@@ -710,6 +827,7 @@ def _yt_vr_to_entry(v: Dict[str, Any], rtype: str = "song") -> Optional[Dict[str
         "duration": dur,
         "duration_seconds": sec,
         "resultType": rtype,
+        "_isYtmMusic": False,
     }
 
 
@@ -717,7 +835,7 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
     q = (query or "").strip()
     if not q:
         return []
-    if filter_type in ("songs", "videos") and _VLOG_TITLE_RE.search(_yt_strip_accents(q)):
+    if filter_type in ("songs", "videos") and _BLOCKED_TITLE_RE.search(_yt_strip_accents(q)):
         return []
     pmap = {
         "songs": "EgIQAQ%3D%3D",
@@ -744,7 +862,7 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
         found: List[tuple] = []
         _yt_walk(data, ("videoRenderer",), found, max(limit * 3, 36))
         for _, v in found:
-            it = _yt_vr_to_entry(v, "song" if filter_type == "songs" else "video")
+            it = _yt_vr_to_entry(v, "video")
             if it and it["videoId"] not in seen:
                 seen.add(it["videoId"])
                 out.append(it)
@@ -755,7 +873,7 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
         _yt_walk(data, ("channelRenderer",), found, limit * 2)
         for _, c in found:
             cid, nm = c.get("channelId"), _yt_txt(c.get("title"))
-            if cid and nm and cid not in seen and not _VLOG_CHANNEL_RE.search(_yt_strip_accents(nm)):
+            if cid and nm and cid not in seen and not _BLOCKED_CHANNEL_RE.search(_yt_strip_accents(nm)):
                 seen.add(cid)
                 ths = (c.get("thumbnail") or {}).get("thumbnails") or []
                 for t in ths:
@@ -820,42 +938,54 @@ def _innertube_search(query: str, filter_type: str = "songs", limit: int = 12) -
     return out
 
 
-def _resilient_search(query: str, filter_type: str = "songs", limit: int = 12) -> List[Dict[str, Any]]:
+def _resilient_search(query: str, filter_type: str = "songs", limit: int = 12, mode: str = "music") -> List[Dict[str, Any]]:
     q = (query or "").strip()
     if not q:
         return []
-    if filter_type in ("songs", "videos") and _VLOG_TITLE_RE.search(_yt_strip_accents(q)):
+    if filter_type in ("songs", "videos") and _BLOCKED_TITLE_RE.search(_yt_strip_accents(q)):
         return []
 
-    # 1. Primary ytmusicapi filtered search
+    if mode == "podcast":
+        pod_items = _innertube_search(query=q, filter_type="videos", limit=max(limit, 20))
+        if len(pod_items) < limit:
+            _, ytm_pod = _ytm_search_with_status(query=q, filter_type="videos", limit=limit)
+            seen = {x.get("videoId") for x in pod_items if x.get("videoId")}
+            for x in ytm_pod:
+                if x.get("videoId") and x["videoId"] not in seen:
+                    seen.add(x["videoId"])
+                    pod_items.append(x)
+        return _yt_filter_tracks(pod_items, mode="podcast")[:limit]
+
     try:
         res = ytm.search(query=q, filter=filter_type, limit=limit) or []
         if res:
             if filter_type in ("songs", "videos"):
-                res = _yt_filter_tracks(res)
+                res = _yt_filter_tracks(res, mode="music")
             if res:
                 return res
     except Exception:
         pass
 
-    # 2. Direct YouTube Music WEB_REMIX search
     _, ytm_res = _ytm_search_with_status(query=q, filter_type=filter_type, limit=limit)
     if ytm_res:
+        if filter_type in ("songs", "videos"):
+            return _yt_filter_tracks(ytm_res, mode="music")[:limit]
         return ytm_res
 
-    # 3. Unfiltered ytmusicapi search
     if filter_type in ("songs", "videos"):
         try:
             uf = ytm.search(query=q, limit=max(limit, 18)) or []
             ok = [x for x in uf if isinstance(x, dict) and x.get("videoId")]
-            ok = _yt_filter_tracks(ok)
+            ok = _yt_filter_tracks(ok, mode="music")
             if ok:
                 return ok[:limit]
         except Exception:
             pass
 
-    # 4. General YouTube WEB InnerTube fallback (only filtering vlog/food-review keywords)
-    return _innertube_search(query=q, filter_type=filter_type, limit=limit)
+    web_res = _innertube_search(query=q, filter_type=filter_type, limit=limit)
+    if filter_type in ("songs", "videos"):
+        return _yt_filter_tracks(web_res, mode="music")[:limit]
+    return web_res
 
 
 def _parse_ytm_artist_browse(browse_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -1057,7 +1187,7 @@ def _fallback_artist(browse_id: str) -> Dict[str, Any]:
             if t:
                 res["songs"].append(t)
 
-    res["songs"] = _yt_filter_tracks(dedupe_by_id(res["songs"]))[:25]
+    res["songs"] = _yt_filter_tracks(dedupe_by_id(res["songs"]), mode="music")[:25]
     if not res["thumbnail"] and res["songs"]:
         res["thumbnail"] = res["songs"][0].get("thumbnail", "")
     if not res["name"] and not res["songs"]:
@@ -1070,7 +1200,7 @@ def _finalize_artist_result(result: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(result, dict):
         return result
     result["name"] = _yt_clean_artist_name(result.get("name", "")) or result.get("name", "")
-    result["songs"] = _yt_filter_tracks(result.get("songs") or [])[:25]
+    result["songs"] = _yt_filter_tracks(result.get("songs") or [], mode="music")[:25]
     result.setdefault("albums", [])
     result.setdefault("singles", [])
     result.setdefault("relatedArtists", [])
@@ -1349,19 +1479,24 @@ def get_mood_playlists(request: Request, params: str):
 def search_music(
     request: Request,
     q: str = Query(..., min_length=1),
-    filter: str = Query("songs", pattern="^(songs|videos|albums|artists|playlists|remix)$"),
+    filter: str = Query("songs", pattern="^(songs|videos|albums|artists|playlists|remix|podcast)$"),
     limit: int = Query(20, ge=1, le=50),
 ):
-    actual_query = f"{q} remix" if filter == "remix" and "remix" not in q.lower() else q
-    yt_filter = "videos" if filter == "remix" else filter
+    if filter == "remix" and "remix" not in q.lower():
+        actual_query = f"{q} remix"
+    elif filter == "podcast" and "podcast" not in q.lower():
+        actual_query = f"{q} podcast"
+    else:
+        actual_query = q
+    yt_filter = "videos" if filter in ("remix", "podcast") else filter
 
-    cache_key = f"{actual_query.lower().strip()}:{yt_filter}:{limit}"
+    cache_key = f"{actual_query.lower().strip()}:{filter}:{limit}"
     cached = search_cache.get(cache_key)
     if cached:
         return cached
 
     try:
-        raw = _resilient_search(query=actual_query, filter_type=yt_filter, limit=limit)
+        raw = _resilient_search(query=actual_query, filter_type=yt_filter, limit=limit, mode="podcast" if filter == "podcast" else "music")
         items = []
 
         for entry in raw:
@@ -1401,7 +1536,7 @@ def search_music(
                     })
 
         if yt_filter in ("songs", "videos"):
-            items = _yt_filter_tracks(items, allow_long_mix=(filter == "remix" or yt_filter == "videos"))
+            items = _yt_filter_tracks(items, mode="podcast" if filter == "podcast" else "music")
         result = {"query": q, "filter": filter, "items": dedupe_by_id(items)}
         if result["items"]:
             search_cache.set(cache_key, result)
