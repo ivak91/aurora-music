@@ -196,7 +196,7 @@ def dedupe_by_id(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 
-# === AURORA INNERTUBE FALLBACK v4.11.16 ===
+# === AURORA INNERTUBE FALLBACK v4.11.17 ===
 import json as _yt_json
 import re as _yt_re
 import unicodedata as _yt_ud
@@ -211,6 +211,7 @@ _YTM_SEARCH_PARAMS = {
 }
 
 _YT_RELEASES_TAB_PARAM = "EghyZWxlYXNlc_IGBQoDsgEA"
+_YT_CONSENT_COOKIE = "SOCS=CAI; CONSENT=YES+cb.20210328-17-p0.en+FX+667"
 
 _CLEAN_ARTIST_SUFFIX_RE = _yt_re.compile(
     r"\s*(?:-\s*(?:Topic|Ch\u1ee7\s*\u0111\u1ec1|Chu\s*de)|Official(?:\s+Channel|\s+Music)?|VEVO|Music\s+Channel)$",
@@ -237,7 +238,6 @@ _BLOCKED_CHANNEL_RE = _yt_re.compile(
     flags=_yt_re.I,
 )
 
-# Music signals (Tier 2 - prioritized first in music search)
 _MUSIC_SIGNAL_RE = _yt_re.compile(
     r"(?:"
     r"\bofficial\s*(?:mv|m/v|music\s*video|video|audio|lyric|visualizer)\b|"
@@ -255,7 +255,6 @@ _MUSIC_CHANNEL_RE = _yt_re.compile(
     flags=_yt_re.I,
 )
 
-# Review / Off-topic signals (Tier 0 - kept, pushed AFTER music results)
 _OFFTOPIC_REVIEW_TITLE_RE = _yt_re.compile(
     r"(?:"
     r"\breviews?\b|\bdanh\s+gia\b|\bunbox(?:ing)?\b|\bdap\s+hop\b|"
@@ -279,7 +278,6 @@ _OFFTOPIC_REVIEW_CHANNEL_RE = _yt_re.compile(
     flags=_yt_re.I,
 )
 
-# Podcast signals (prioritized first in Podcast search tab)
 _PODCAST_SIGNAL_RE = _yt_re.compile(
     r"(?:"
     r"\bpodcast\b|\bradio\b|\btalkshow\b|\btam\s+su\b|\btri\s+ky\b|\bcam\s+xuc\b|"
@@ -426,23 +424,72 @@ def _yt_dur_sec(t: str) -> int:
 
 
 def _yt_http_post(url: str, body: Dict[str, Any], headers: Dict[str, str], timeout: float = 10.0) -> Dict[str, Any]:
-    try:
-        if "httpx" in globals():
+    if "httpx" in globals():
+        try:
             with httpx.Client(timeout=timeout, follow_redirects=True) as c:
                 r = c.post(url, json=body, headers=headers)
                 if r.status_code == 200:
                     return r.json()
-        else:
-            req = _yt_ureq.Request(
-                url,
-                data=_yt_json.dumps(body).encode("utf-8"),
-                headers=headers,
-                method="POST",
-            )
-            with _yt_ureq.urlopen(req, timeout=timeout) as r:
-                return _yt_json.loads(r.read().decode("utf-8", "ignore"))
+        except Exception:
+            pass
+    try:
+        req = _yt_ureq.Request(
+            url,
+            data=_yt_json.dumps(body).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with _yt_ureq.urlopen(req, timeout=timeout) as r:
+            return _yt_json.loads(r.read().decode("utf-8", "ignore"))
     except Exception:
         pass
+    return {}
+
+
+def _yt_http_get_text(url: str, timeout: float = 10.0) -> str:
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cookie": _YT_CONSENT_COOKIE,
+    }
+    if "httpx" in globals():
+        try:
+            with httpx.Client(timeout=timeout, follow_redirects=True) as c:
+                r = c.get(url, headers=headers)
+                if r.status_code == 200:
+                    return r.text
+        except Exception:
+            pass
+    try:
+        req = _yt_ureq.Request(url, headers=headers, method="GET")
+        with _yt_ureq.urlopen(req, timeout=timeout) as r:
+            return r.read().decode("utf-8", "ignore")
+    except Exception:
+        pass
+    return ""
+
+
+def _yt_extract_initial_data(html: str) -> Dict[str, Any]:
+    if not html:
+        return {}
+    decoder = _yt_json.JSONDecoder()
+    for marker in ("var ytInitialData = ", 'window["ytInitialData"] = ', "ytInitialData = "):
+        idx = html.find(marker)
+        if idx == -1:
+            continue
+        pos = html.find("{", idx + len(marker))
+        if pos == -1:
+            continue
+        try:
+            obj, _ = decoder.raw_decode(html, pos)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            continue
     return {}
 
 
@@ -477,6 +524,7 @@ def _ytm_post(ep: str, body: Dict[str, Any], timeout: float = 10.0) -> Dict[str,
         "Accept-Language": "en-US,en;q=0.9,vi;q=0.8",
         "Origin": "https://music.youtube.com",
         "Referer": "https://music.youtube.com/",
+        "Cookie": _YT_CONSENT_COOKIE,
         "X-YouTube-Client-Name": "67",
         "X-YouTube-Client-Version": "1.20261101.01.00",
     }
@@ -487,19 +535,14 @@ def _yt_post(ep: str, body: Dict[str, Any], timeout: float = 10.0) -> Dict[str, 
     url = f"https://www.youtube.com/youtubei/v1/{ep}?prettyPrint=false"
     headers = {
         "Content-Type": "application/json",
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/131.0.0.0 Safari/537.36"
-        ),
-        "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Origin": "https://www.youtube.com",
-        "Referer": "https://www.youtube.com/",
+        "User-Agent": "Mozilla/5.0",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cookie": _YT_CONSENT_COOKIE,
     }
     return _yt_http_post(url, body, headers, timeout)
 
 
-def _yt_web_context(hl: str = "vi") -> Dict[str, Any]:
+def _yt_web_context(hl: str = "en") -> Dict[str, Any]:
     gl = DEFAULT_COUNTRY if "DEFAULT_COUNTRY" in globals() else "VN"
     return {
         "client": {
@@ -511,7 +554,7 @@ def _yt_web_context(hl: str = "vi") -> Dict[str, Any]:
     }
 
 
-def _yt_walk(node: Any, keys: tuple, out: List[tuple], cap: int = 140):
+def _yt_walk(node: Any, keys: tuple, out: List[tuple], cap: int = 160):
     if len(out) >= cap:
         return
     if isinstance(node, dict):
@@ -535,6 +578,8 @@ def _yt_fix_thumb_url(url: str) -> str:
     u = str(url).strip()
     if u.startswith("//"):
         u = "https:" + u
+    if "no_thumbnail" in u:
+        return ""
     return u
 
 
@@ -546,12 +591,12 @@ def _ytm_extract_thumbs(node: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not isinstance(sub, dict):
             continue
         if isinstance(sub.get("thumbnails"), list):
-            return sub["thumbnails"]
+            return [t for t in sub["thumbnails"] if isinstance(t, dict) and "no_thumbnail" not in str(t.get("url", ""))]
         mtr = sub.get("musicThumbnailRenderer")
         if isinstance(mtr, dict):
             ths = (mtr.get("thumbnail") or {}).get("thumbnails")
             if isinstance(ths, list):
-                return ths
+                return [t for t in ths if isinstance(t, dict) and "no_thumbnail" not in str(t.get("url", ""))]
     return []
 
 
@@ -563,9 +608,11 @@ def _yt_extract_any_thumbs(node: Any) -> List[Dict[str, Any]]:
             if isinstance(val, list) and val and isinstance(val[0], dict) and val[0].get("url"):
                 for item in val:
                     if isinstance(item, dict) and item.get("url"):
-                        c = dict(item)
-                        c["url"] = _yt_fix_thumb_url(c["url"])
-                        out.append(c)
+                        fixed = _yt_fix_thumb_url(item["url"])
+                        if fixed:
+                            c = dict(item)
+                            c["url"] = fixed
+                            out.append(c)
                 if out:
                     return out
         for v in node.values():
@@ -589,7 +636,6 @@ def _yt_parse_int_from_text(text: str) -> int:
 
 
 def _yt_find_release_id_in_node(node: Any) -> str:
-    """Recursively locates an official release ID (OLAK5uy_ / MPREb_ / VLOLAK5uy_ / PL) inside any item dict."""
     if isinstance(node, dict):
         for k in ("contentId", "playlistId", "browseId"):
             val = node.get(k)
@@ -687,7 +733,7 @@ def _yt_extract_release_item(node: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             rel_kind = "album"
         elif (pl in ("single", "dia don") or "single" in pl) and not rel_kind:
             rel_kind = "single"
-        elif (_yt_re.search(r"\bep\b", pl)) and not rel_kind:
+        elif _yt_re.search(r"\bep\b", pl) and not rel_kind:
             rel_kind = "ep"
         if not track_count and any(k in pl for k in ("video", "song", "track", "bai")):
             cnt = _yt_parse_int_from_text(pt)
@@ -721,7 +767,7 @@ def _yt_parse_channel_releases_payload(data: Dict[str, Any]):
             break
 
     nodes: List[tuple] = []
-    _yt_walk(target_root, ("richItemRenderer", "lockupViewModel", "gridPlaylistRenderer", "playlistRenderer"), nodes, 120)
+    _yt_walk(target_root, ("richItemRenderer", "lockupViewModel", "gridPlaylistRenderer", "playlistRenderer"), nodes, 140)
 
     seen = set()
     multi_full: List[Dict[str, Any]] = []
@@ -755,6 +801,38 @@ def _yt_parse_channel_releases_payload(data: Dict[str, Any]):
     albums = dedupe_by_id(multi_full + multi_ep)[:20]
     singles = dedupe_by_id(single_list)[:20]
     return albums, singles
+
+
+def _ytm_fetch_mpad_discography(cid: str):
+    """Layer 3 fallback: YouTube Music official artist discography page (MPAD + channelId)."""
+    albums: List[Dict[str, Any]] = []
+    singles: List[Dict[str, Any]] = []
+    if not cid or not str(cid).startswith("UC"):
+        return albums, singles
+    data = _ytm_post("browse", {"browseId": f"MPAD{cid}"}, 10.0)
+    if not data:
+        return albums, singles
+    rows: List[tuple] = []
+    _yt_walk(data.get("contents") or {}, ("musicTwoRowItemRenderer",), rows, 80)
+    for _, tr in rows:
+        it = _ytm_two_row_item(tr)
+        if not it:
+            continue
+        bid = it["id"]
+        if not bid.startswith(("MPREb_", "OLAK5uy_", "VL")):
+            continue
+        obj = {
+            "id": bid,
+            "title": it["title"],
+            "year": it["year"],
+            "thumbnail": pick_thumbnail(it["thumbnails"]),
+            "type": "album",
+        }
+        if it["isSingle"]:
+            singles.append(obj)
+        else:
+            albums.append(obj)
+    return dedupe_by_id(albums)[:20], dedupe_by_id(singles)[:20]
 
 
 def _yt_find_releases_tab_param(web_home: Dict[str, Any]) -> Optional[str]:
@@ -806,7 +884,6 @@ def _yt_build_oac_search_queries(artist_name: str, songs: Optional[List[Dict[str
                 _add(p)
         _add(raw)
 
-    # Also harvest artist alias from top song titles/artists (e.g. "RPT MCK - TAI VI SAO" -> "RPT MCK")
     if songs:
         for t in songs[:6]:
             if not isinstance(t, dict):
@@ -826,7 +903,10 @@ def _yt_build_oac_search_queries(artist_name: str, songs: Optional[List[Dict[str
 
 def _fetch_channel_official_releases(browse_id: str, artist_name: str = "", songs: Optional[List[Dict[str, Any]]] = None):
     """
-    Fetches official releases directly from the artist's YouTube Official Artist Channel 'Releases' tab.
+    3-layer official channel releases extractor:
+      1. YouTube InnerTube WEB browse (/releases tab) with clean Mozilla/5.0 + SOCS=CAI cookie
+      2. Public HTML GET https://www.youtube.com/channel/{cid}/releases (ytInitialData)
+      3. YouTube Music MPAD{cid} official discography
     Returns (albums, singles, oac_avatar_url, clean_channel_name, channel_desc).
     """
     avatar_url = ""
@@ -837,6 +917,7 @@ def _fetch_channel_official_releases(browse_id: str, artist_name: str = "", song
         nonlocal avatar_url, ch_name, ch_desc
         if not cid or not str(cid).startswith("UC"):
             return [], []
+
         web_home = _yt_post("browse", {"context": _yt_web_context("en"), "browseId": cid}, 10.0)
         rel_param = None
         tabs = []
@@ -853,23 +934,44 @@ def _fetch_channel_official_releases(browse_id: str, artist_name: str = "", song
             tabs = (((web_home.get("contents") or {}).get("twoColumnBrowseResultsRenderer") or {}).get("tabs") or [])
             rel_param = _yt_find_releases_tab_param(web_home)
 
+        # Topic/secondary channels with only 1 tab (Home) have no Releases tab -> skip straight to OAC search
         if not rel_param and len(tabs) == 1:
             return [], []
 
+        # Layer 1: InnerTube browse with Releases tab param
         param_to_use = rel_param or _YT_RELEASES_TAB_PARAM
         rel_data = _yt_post(
             "browse",
             {"context": _yt_web_context("en"), "browseId": cid, "params": param_to_use},
             10.0,
         )
-        if not rel_data:
-            return [], []
-        return _yt_parse_channel_releases_payload(rel_data)
+        albs, sngs = _yt_parse_channel_releases_payload(rel_data) if rel_data else ([], [])
+        if albs or sngs:
+            return albs, sngs
+
+        # Layer 2: Direct HTML GET /channel/{cid}/releases (ytInitialData)
+        html = _yt_http_get_text(f"https://www.youtube.com/channel/{cid}/releases?hl=en&gl=VN", 10.0)
+        if html:
+            init_data = _yt_extract_initial_data(html)
+            if init_data:
+                cm2 = (init_data.get("metadata") or {}).get("channelMetadataRenderer") or {}
+                if cm2.get("title") and not ch_name:
+                    ch_name = _yt_clean_artist_name(cm2["title"]) or cm2["title"]
+                av2 = (cm2.get("avatar") or {}).get("thumbnails") or []
+                if av2 and (prefer_avatar or not avatar_url):
+                    avatar_url = pick_thumbnail(av2)
+                albs, sngs = _yt_parse_channel_releases_payload(init_data)
+                if albs or sngs:
+                    return albs, sngs
+
+        # Layer 3: YouTube Music MPAD{cid} official discography
+        albs, sngs = _ytm_fetch_mpad_discography(cid)
+        return albs, sngs
 
     albums, singles = _query_channel(browse_id, prefer_avatar=False)
 
     qname = _yt_clean_artist_name(artist_name or ch_name)
-    if not albums and not singles and qname:
+    if not albums and qname:
         tried_cids = {browse_id}
         cand_list: List[Dict[str, Any]] = []
         for q in _yt_build_oac_search_queries(qname, songs):
@@ -889,8 +991,12 @@ def _fetch_channel_official_releases(browse_id: str, artist_name: str = "", song
         for ch in cand_list[:4]:
             c_albums, c_singles = _query_channel(ch["browseId"], prefer_avatar=True)
             if c_albums or c_singles:
-                albums, singles = c_albums, c_singles
-                break
+                if c_albums:
+                    albums = c_albums
+                if c_singles and not singles:
+                    singles = c_singles
+                if albums:
+                    break
 
     return albums, singles, avatar_url, ch_name, ch_desc
 
@@ -1403,7 +1509,7 @@ def _parse_ytm_artist_browse(browse_id: str, data: Dict[str, Any]) -> Dict[str, 
                 if any(k in stitle for k in ("single", "ep", "dia don")):
                     if bid.startswith(("MPREb_", "OLAK5uy_", "VL")):
                         singles.append({"id": bid, "title": it["title"], "year": it["year"], "thumbnail": th, "type": "album"})
-                elif "album" in stitle:
+                elif any(k in stitle for k in ("album", "discography", "release", "ban phat hanh", "dia nhac")):
                     if bid.startswith(("MPREb_", "OLAK5uy_", "VL")):
                         albums.append({"id": bid, "title": it["title"], "year": it["year"], "thumbnail": th, "type": "album"})
                 elif any(k in stitle for k in ("also like", "similar", "related", "nghe si", "co the thich")):
@@ -1448,6 +1554,7 @@ def _fallback_artist(browse_id: str) -> Dict[str, Any]:
     ch_albums, ch_singles, ch_avatar, ch_name, ch_desc = _fetch_channel_official_releases(
         browse_id, res.get("name", ""), res.get("songs")
     )
+    res["_releasesChecked"] = True
     if ch_name and not res["name"]:
         res["name"] = ch_name
     if ch_desc and not res["description"]:
@@ -1483,6 +1590,7 @@ def _fallback_artist(browse_id: str) -> Dict[str, Any]:
 def _finalize_artist_result(result: Dict[str, Any], browse_id: str = "") -> Dict[str, Any]:
     if not isinstance(result, dict):
         return result
+    already_checked = bool(result.pop("_releasesChecked", False))
     bid = browse_id or result.get("id") or ""
     result["name"] = _yt_clean_artist_name(result.get("name", "")) or result.get("name", "")
     result["subscribers"] = ""
@@ -1491,7 +1599,7 @@ def _finalize_artist_result(result: Dict[str, Any], browse_id: str = "") -> Dict
     result.setdefault("singles", [])
     result.setdefault("relatedArtists", [])
 
-    if bid and str(bid).startswith("UC"):
+    if not already_checked and bid and str(bid).startswith("UC"):
         ch_albums, ch_singles, ch_avatar, ch_name, ch_desc = _fetch_channel_official_releases(
             bid, result["name"], result.get("songs")
         )
@@ -1503,6 +1611,12 @@ def _finalize_artist_result(result: Dict[str, Any], browse_id: str = "") -> Dict
             result["thumbnail"] = ch_avatar
         if ch_desc and not result.get("description"):
             result["description"] = ch_desc
+
+    # Drop grey placeholder no_thumbnail URLs on albums/singles
+    for key in ("albums", "singles"):
+        for item in result.get(key) or []:
+            if isinstance(item, dict) and "no_thumbnail" in str(item.get("thumbnail") or ""):
+                item["thumbnail"] = ""
 
     return result
 
@@ -1559,6 +1673,14 @@ def _fallback_album(browse_id: str) -> Dict[str, Any]:
             parsed_web = _parse_web_playlist_as_album(browse_id, web_pl)
             if parsed_web.get("tracks"):
                 return parsed_web
+
+        html_pl = _yt_http_get_text(f"https://www.youtube.com/playlist?list={pl_id}&hl=en&gl=VN", 10.0)
+        if html_pl:
+            init_pl = _yt_extract_initial_data(html_pl)
+            if init_pl:
+                parsed_html = _parse_web_playlist_as_album(browse_id, init_pl)
+                if parsed_html.get("tracks"):
+                    return parsed_html
 
         try:
             pl = ytm.get_playlist(pl_id, limit=100) or {}
@@ -1625,6 +1747,32 @@ def _fallback_album(browse_id: str) -> Dict[str, Any]:
         "year": year,
         "thumbnail": thumb or (tracks[0].get("thumbnail", "") if tracks else ""),
         "tracks": tracks,
+    }
+
+
+@app.get("/api/debug/releases/{browse_id}")
+def debug_channel_releases(browse_id: str):
+    post_home = _yt_post("browse", {"context": _yt_web_context("en"), "browseId": browse_id}, 10.0)
+    rp = _yt_find_releases_tab_param(post_home) if post_home else None
+    post_rel = _yt_post("browse", {"context": _yt_web_context("en"), "browseId": browse_id, "params": rp or _YT_RELEASES_TAB_PARAM}, 10.0)
+    p_alb, p_sng = _yt_parse_channel_releases_payload(post_rel) if post_rel else ([], [])
+
+    html = _yt_http_get_text(f"https://www.youtube.com/channel/{browse_id}/releases?hl=en&gl=VN", 10.0)
+    h_init = _yt_extract_initial_data(html) if html else {}
+    h_alb, h_sng = _yt_parse_channel_releases_payload(h_init) if h_init else ([], [])
+
+    m_alb, m_sng = _ytm_fetch_mpad_discography(browse_id)
+    return {
+        "browseId": browse_id,
+        "postHomeKeys": list(post_home.keys())[:6] if isinstance(post_home, dict) else [],
+        "relParam": rp,
+        "postAlbums": [a["title"] for a in p_alb[:5]],
+        "postSinglesCount": len(p_sng),
+        "htmlLen": len(html),
+        "htmlAlbums": [a["title"] for a in h_alb[:5]],
+        "htmlSinglesCount": len(h_sng),
+        "mpadAlbums": [a["title"] for a in m_alb[:5]],
+        "mpadSinglesCount": len(m_sng),
     }
 
 
