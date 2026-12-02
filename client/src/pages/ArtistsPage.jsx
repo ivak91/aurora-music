@@ -108,13 +108,20 @@ export default function ArtistsPage({ onOpenDetail }) {
       setSearching(false);
       return;
     }
+    let cancelled = false;
     const timer = setTimeout(async () => {
       setSearching(true);
-      const found = await musicProvider.search(q, 'artists');
-      setSearchResults(found || []);
-      setSearching(false);
+      try {
+        const found = await musicProvider.search(q, 'artists');
+        if (!cancelled) setSearchResults(found || []);
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
     }, 400);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [query]);
 
   return (

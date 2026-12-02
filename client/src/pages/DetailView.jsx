@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Play, Shuffle, Heart, ArrowUp, ArrowDown, Trash2 } from 'lucide-react';
+import { ArrowLeft, Play, Shuffle, Heart, ArrowUp, ArrowDown, Trash2, RefreshCw } from 'lucide-react';
 import { musicProvider } from '../providers/musicProvider';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { useLibraryStore } from '../stores/useLibraryStore';
@@ -13,6 +13,9 @@ import PlaylistToolbar from '../components/PlaylistToolbar';
 export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlaylist }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [slowLoading, setSlowLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [retryTick, setRetryTick] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
 
   const playList = usePlayerStore((s) => s.playList);
@@ -37,7 +40,10 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
       return;
     }
     let active = true;
-    const cached = musicProvider.getCachedDetail(detail.type, detail.id);
+    setErrorMsg('');
+    setSlowLoading(false);
+
+    const cached = retryTick === 0 ? musicProvider.getCachedDetail(detail.type, detail.id) : null;
     if (cached?.data) {
       setData(cached.data);
       setLoading(false);
@@ -51,9 +57,13 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
       setLoading(true);
     }
 
+    const slowTimer = setTimeout(() => {
+      if (active) setSlowLoading(true);
+    }, 3500);
+
     const fetcher =
       detail.type === 'artist'
-        ? musicProvider.getArtist(detail.id)
+        ? musicProvider.getArtist(detail.id, detail.meta)
         : detail.type === 'album'
         ? musicProvider.getAlbum(detail.id)
         : musicProvider.getPlaylist(detail.id);
@@ -62,16 +72,29 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
       .then((res) => {
         if (active) {
           setData(res);
+          setErrorMsg('');
           setLoading(false);
+          setSlowLoading(false);
         }
       })
-      .catch(() => {
-        if (active) setLoading(false);
+      .catch((err) => {
+        if (active) {
+          const isTimeout = err?.name === 'AbortError';
+          const reason = isTimeout
+            ? 'Máy chủ Render Free đang ngủ đông hoặc phản hồi quá chậm.'
+            : err?.message
+            ? `Lỗi máy chủ (${err.message}).`
+            : 'Không thể kết nối tới Backend.';
+          setErrorMsg(reason);
+          setLoading(false);
+          setSlowLoading(false);
+        }
       });
     return () => {
       active = false;
+      clearTimeout(slowTimer);
     };
-  }, [detail?.type, detail?.id]);
+  }, [detail?.type, detail?.id, retryTick]);
 
   const localPlaylist = detail.type === 'local-playlist' ? playlists.find((p) => p.id === detail.id) : null;
   const viewData = detail.type === 'local-playlist' ? localPlaylist : data;
@@ -106,9 +129,27 @@ export default function DetailView({ detail, onBack, onOpenDetail, onAddToPlayli
       </button>
 
       {loading ? (
-        <div className="h-52 rounded-3xl liquid-glass animate-pulse" />
+        <div className="p-6 rounded-3xl liquid-glass space-y-3">
+          <div className="h-36 rounded-2xl bg-white/[0.04] animate-pulse" />
+          {slowLoading && (
+            <p className="text-xs text-[#C4B5FD] text-center">
+              Đang đánh thức máy chủ Backend Render Free (có thể mất 20–45 giây)...
+            </p>
+          )}
+        </div>
       ) : !viewData ? (
-        <p className="text-sm text-[#8E93A8]">Không thể tải dữ liệu chi tiết. Hãy kiểm tra kết nối Backend.</p>
+        <div className="p-6 rounded-3xl liquid-glass space-y-3 max-w-lg">
+          <p className="text-sm font-medium text-white">Không thể tải dữ liệu chi tiết.</p>
+          <p className="text-xs text-[#8E93A8]">
+            {errorMsg || 'Hãy kiểm tra kết nối Backend.'} (API: {musicProvider.apiBase})
+          </p>
+          <button
+            onClick={() => setRetryTick((t) => t + 1)}
+            className="px-4 py-2 rounded-full liquid-btn-primary text-xs font-semibold inline-flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Thử lại ngay
+          </button>
+        </div>
       ) : (
         <>
           {/* Hero Header with Crisp Tinted Artwork Backdrop */}

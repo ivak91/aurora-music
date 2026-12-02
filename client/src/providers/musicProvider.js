@@ -188,19 +188,30 @@ class MusicProvider {
 
   async wakeUpBackend() {
     const now = Date.now();
-    if (this._lastWakePing && now - this._lastWakePing < 8 * 60 * 1000) return;
-    this._lastWakePing = now;
-    try {
-      const res = await this.fetchWithTimeout(`${this.apiBase}/api/health`, 6000);
-      if (res.ok) this.backendOnline = true;
-    } catch {}
+    if (this.backendOnline && this._lastWakePing && now - this._lastWakePing < 8 * 60 * 1000) return;
+    if (this._wakePromise) return this._wakePromise;
+    this._wakePromise = (async () => {
+      try {
+        const res = await this.fetchWithTimeout(`${this.apiBase}/api/health`, 35000);
+        if (res.ok) {
+          this.backendOnline = true;
+          this._lastWakePing = Date.now();
+        }
+      } catch {
+        this.backendOnline = false;
+      } finally {
+        this._wakePromise = null;
+      }
+    })();
+    return this._wakePromise;
   }
 
   async checkBackend() {
     try {
-      const res = await this.fetchWithTimeout(`${this.apiBase}/api/health`, 5000);
+      const res = await this.fetchWithTimeout(`${this.apiBase}/api/health`, 25000);
       if (res.ok) {
         this.backendOnline = true;
+        this._lastWakePing = Date.now();
         return await res.json();
       }
     } catch {
@@ -240,17 +251,39 @@ class MusicProvider {
     };
   }
 
-  async fetchJson(path, timeoutMs = 9500) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(`${this.apiBase}${path}`, { signal: controller.signal });
-      if (!res.ok) throw new Error(`API ${res.status}`);
-      this.backendOnline = true;
-      return await res.json();
-    } finally {
-      clearTimeout(timer);
+  async fetchJson(path, timeoutMs = 22000, { retries = 1 } = {}) {
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(`${this.apiBase}${path}`, { signal: controller.signal });
+        if (!res.ok) {
+          const err = new Error(`API ${res.status}`);
+          err.status = res.status;
+          throw err;
+        }
+        this.backendOnline = true;
+        this._lastWakePing = Date.now();
+        return await res.json();
+      } catch (err) {
+        lastErr = err;
+        const status = err?.status || 0;
+        const retryable =
+          err?.name === 'AbortError' ||
+          status === 0 ||
+          status === 502 ||
+          status === 503 ||
+          status === 504;
+        if (!retryable || attempt >= retries) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 1200));
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    throw lastErr || new Error('Backend request failed');
   }
 
   // =========================================================================
@@ -276,14 +309,40 @@ class MusicProvider {
       ]);
 
       if (homeRes.status === 'fulfilled' || vnRes.status === 'fulfilled') {
+        const prevHome = cached?.data?.home || { trending: [], popularArtists: [], sections: [] };
+        const prevVn = cached?.data?.vietnam || null;
+        const nextHome = homeRes.status === 'fulfilled' && homeRes.value ? homeRes.value : prevHome;
+        const rawVn = vnRes.status === 'fulfilled' && vnRes.value ? vnRes.value : null;
+        const mergedVn = rawVn
+          ? {
+              ...(prevVn || {}),
+              ...rawVn,
+              trendingVietnam: rawVn.trendingVietnam?.length ? rawVn.trendingVietnam : prevVn?.trendingVietnam || [],
+              remixAndDj: rawVn.remixAndDj?.length ? rawVn.remixAndDj : prevVn?.remixAndDj || [],
+              vietnameseMusic: rawVn.vietnameseMusic?.length ? rawVn.vietnameseMusic : prevVn?.vietnameseMusic || [],
+              vietnameseArtists: rawVn.vietnameseArtists?.length ? rawVn.vietnameseArtists : prevVn?.vietnameseArtists || [],
+              newAlbums: rawVn.newAlbums?.length ? rawVn.newAlbums : prevVn?.newAlbums || [],
+              vietnamesePlaylists: rawVn.vietnamesePlaylists?.length ? rawVn.vietnamesePlaylists : prevVn?.vietnamesePlaylists || [],
+            }
+          : prevVn;
         const payload = {
           mode: 'ytmusic',
-          home: homeRes.status === 'fulfilled'
-            ? homeRes.value
-            : cached?.data?.home || { trending: [], popularArtists: [], sections: [] },
-          vietnam: vnRes.status === 'fulfilled' ? vnRes.value : cached?.data?.vietnam || null,
+          home: {
+            ...prevHome,
+            ...nextHome,
+            trending: nextHome.trending?.length ? nextHome.trending : prevHome.trending || [],
+          },
+          vietnam: mergedVn,
         };
-        this.writeStorage(cacheKey, payload);
+        const hasRichContent = Boolean(
+          payload.home?.trending?.length ||
+          payload.vietnam?.trendingVietnam?.length ||
+          payload.vietnam?.vietnameseMusic?.length ||
+          payload.vietnam?.remixAndDj?.length
+        );
+        if (hasRichContent) {
+          this.writeStorage(cacheKey, payload);
+        }
         return { ...payload, fromCache: false, cachedAt: Date.now() };
       }
 
@@ -502,7 +561,7 @@ class MusicProvider {
     });
   }
 
-  async getArtist(id) {
+  async getArtist(id, meta = null) {
     if (String(id).startsWith('audius_artist_')) {
       const uid = String(id).replace('audius_artist_', '');
       const host = await this.getAudiusHost();
@@ -530,9 +589,36 @@ class MusicProvider {
         relatedArtists: [],
       };
     }
-    return this.getDetailWithCache('artist', id, () =>
-      this.fetchJson(`/api/artist/${encodeURIComponent(id)}`)
-    );
+    return this.getDetailWithCache('artist', id, async () => {
+      try {
+        const res = await this.fetchJson(`/api/artist/${encodeURIComponent(id)}`, 25000, { retries: 1 });
+        if (res && (res.songs?.length || res.tracks?.length || res.albums?.length || res.name)) {
+          return res;
+        }
+        throw new Error('Empty artist payload');
+      } catch (err) {
+        const fallbackName = (meta?.name || meta?.title || '').trim();
+        if (fallbackName) {
+          try {
+            const songs = await this.search(fallbackName, 'songs');
+            if (songs?.length) {
+              return {
+                id,
+                name: fallbackName,
+                description: 'Danh sách bài hát nổi bật (tải tự động qua tìm kiếm)',
+                subscribers: meta?.subscribers || '',
+                thumbnail: meta?.thumbnail || songs[0]?.thumbnail || '',
+                songs,
+                albums: [],
+                singles: [],
+                relatedArtists: [],
+              };
+            }
+          } catch {}
+        }
+        throw err;
+      }
+    });
   }
 
   async getAlbum(id) {
